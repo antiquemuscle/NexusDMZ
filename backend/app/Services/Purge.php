@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AuditEntry;
+use App\Models\Event;
+use App\Models\Person;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The administrator's purge (intent/32 decision 27): a person stays in the
+ * DMZ until removed on purpose, for example a privacy request. Removes the
+ * person, their contacts, logins, memberships, enrollments, answers,
+ * permissions and every event about them. NexusLMS is untouched; a later
+ * rebuild would send them again only if NexusLMS still holds them
+ * (decision 31). The audit entry keeps the DMZ ID and the reason, nothing
+ * personal.
+ */
+class Purge
+{
+    /** @return array<string, int> */
+    public function person(string $dmzId, string $reason): array
+    {
+        $person = Person::where('dmz_id', $dmzId)->firstOrFail();
+
+        return DB::transaction(function () use ($person, $reason) {
+            $counts = [
+                'events' => Event::where('dmz_id', $person->dmz_id)->delete(),
+                'answers' => DB::table('answers')->where('person_id', $person->id)->count(),
+                'enrollments' => DB::table('enrollments')->where('person_id', $person->id)->count(),
+                'logins' => DB::table('school_students')->where('person_id', $person->id)->count(),
+            ];
+            $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions
+            AuditEntry::record('person_purged', "person {$person->dmz_id}", ['reason' => $reason] + $counts);
+
+            return $counts;
+        });
+    }
+}

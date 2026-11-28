@@ -1,0 +1,30 @@
+<?php
+
+use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\LoginController;
+use App\Http\Controllers\Admin\PeopleController;
+use App\Http\Controllers\Admin\SchoolController;
+use Illuminate\Support\Facades\Route;
+
+Route::redirect('/', '/admin');
+
+// The DMZ admin pages (intent/32 part 4, first slice): server-rendered.
+Route::prefix('admin')->name('admin.')->group(function () {
+    Route::get('/login', [LoginController::class, 'show'])->name('login');
+    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+
+    Route::middleware('auth')->group(function () {
+        Route::redirect('/', '/admin/schools');
+        Route::get('/schools', [SchoolController::class, 'index'])->name('schools');
+        Route::post('/schools', [SchoolController::class, 'store']);
+        Route::get('/schools/{school}', [SchoolController::class, 'show'])->name('schools.show');
+        Route::post('/schools/{school}/keys', [SchoolController::class, 'issueKey']);
+        Route::post('/schools/{school}/keys/{key}/revoke', [SchoolController::class, 'revokeKey']);
+        Route::post('/schools/{school}/status', [SchoolController::class, 'status']);
+        Route::get('/people', [PeopleController::class, 'index'])->name('people');
+        Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
+        Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);
+        Route::get('/audit', [AuditController::class, 'index'])->name('audit');
+    });
+});

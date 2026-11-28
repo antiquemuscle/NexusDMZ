@@ -1,0 +1,127 @@
+# NexusDMZ intake API (format 1)
+
+For NexusLMS schools only. NexusLMS calls NexusDMZ; NexusDMZ never calls out
+(NexusLMS intent/32 decision 28). The console read API is a later round.
+
+Base URL: the DMZ's address, for example `http://localhost:8090` in
+development. Every path starts `/v1`. Every body is JSON and carries
+`"format_version": "1"`.
+
+## Signing
+
+Each request carries four headers:
+
+| Header | Value |
+|---|---|
+| `X-NexusDMZ-Key` | The school's key ID (from the DMZ admin pages, School → Keys). |
+| `X-NexusDMZ-Timestamp` | Unix seconds. Refused when more than 300 seconds from the DMZ's clock. |
+| `X-NexusDMZ-Nonce` | 16–64 random characters, never reused (replays are refused). |
+| `X-NexusDMZ-Signature` | Lower-case hex HMAC-SHA256, keyed with the school's secret, over the string below. |
+
+The signed string is these five parts joined by a newline (`\n`):
+
+```
+<timestamp>
+<nonce>
+<METHOD>          e.g. POST
+<path>            e.g. /v1/events (no host, no query string)
+<body>            the exact bytes sent; empty for GET
+```
+
+Refusals are `401` with `{"error": "unsigned" | "stale_timestamp" |
+"bad_nonce" | "unknown_key" | "bad_signature" | "replayed"}`. A revoked
+key, or a suspended school, is `unknown_key`.
+
+**Keys:** a school may hold two live keys. To rotate, issue a new key, put it
+in NexusLMS, then revoke the old one. A secret is shown once, when issued.
+
+## `GET /v1/ping`
+
+Checks the connection. `200 {"ok": true, "school": "<school uid>"}`.
+
+## `POST /v1/students/register` (decision 21)
+
+```json
+{ "format_version": "1", "lms_user_id": 5896, "first_name": "Jordan", "last_name": "Madore",
+  "email": "jordan@example.com", "phones": ["(713) 555-0101"] }
+```
+
+Answer:
+
+```json
+{ "dmz_student_id": "dmz_01kx…", "match": "new", "possible_duplicate": false }
+```
+
+- `match: "known"` means the DMZ already knew this person, from this school
+  or another one on the DMZ.
+- A known person arriving on a **new** NexusLMS login is
+  `possible_duplicate: true`. NexusLMS clarifies it (decisions 22–24); the
+  DMZ never merges or refuses logins.
+- Registering the same login again refreshes the names and contacts and
+  returns the same ID.
+
+**Matching rules** (decision 32):
+
+1. First name, last name, email and phone all the same: the same person.
+2. First name, last name and phone the same, email different: also the same
+   person.
+
+Names ignore case and spacing. Emails are compared lower-case. Phones are
+compared as digits, with `1` added to 10-digit numbers. Any of a person's
+phones or emails may match. No phone means no match.
+
+## `POST /v1/events`
+
+Up to 500 events per request:
+
+```json
+{ "format_version": "1",
+  "events": [
+    { "id": "lms-evt-000123", "type": "question.answered", "occurred_at": "2026-11-28T15:04:05Z",
+      "payload": { "dmz_student_id": "dmz_01kx…", "lms_user_id": 5896, "lms_enrollment_id": 19430,
+                   "serial": "GCC-Q-000123", "version": 2, "correct": true, "seconds": 14, "kind": "exam" } }
+  ] }
+```
+
+- `id` is the sender's own event ID, unique per school. Sending an event
+  again is answered `duplicate` and changes nothing, so retries are safe.
+- Each event is answered on its own: `accepted`, `duplicate`, or `rejected`
+  with `reason`: `unknown_type`, `forbidden_field` (see below), or
+  `invalid_payload` with the field errors.
+- `occurred_at` is when it happened in NexusLMS. Events are applied in that
+  order, so a late arrival never moves an enrollment back.
+
+Every event's payload carries `dmz_student_id` and `lms_user_id`.
+
+| Type | Payload (besides the student) |
+|---|---|
+| `group.joined` | `lms_group_id`, `group_name`, `company_id` (none = independent). Joining closes the student's previous group. |
+| `group.left` | `lms_group_id` |
+| `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `company_id`, `status`, `enrolled_at`, `expires_at` |
+| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100), `expires_at` |
+| `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` (`exam`, `practice` or `quiz`) |
+
+**Never sent** (refused as `forbidden_field` at any depth): identity-check
+answers, passwords and sign-in secrets, and staff notes.
+
+## `PUT /v1/bank/questions`
+
+Up to 500 questions per request, by serial and version:
+
+```json
+{ "format_version": "1",
+  "questions": [
+    { "serial": "GCC-Q-000123", "version": 2, "objective_code": "POL-01", "concentration_code": "POL",
+      "content": { "type": "multichoice", "text": "Which page…", "options": [ … ], "answer": "…",
+                   "translations": { … }, "explanation": "…" } }
+  ] }
+```
+
+A version already held is left unchanged: versions never change, and a
+change is a new version number. Answer: `{"received": n, "new_versions": n}`.
+Only privileged console accounts will see question content (decision 19).
+
+## `GET /v1/companies`
+
+The companies on this DMZ, for NexusLMS to cache (decision 34):
+`{"companies": [{"company_id": "HARBOR", "name": "Harbor Insurance"}]}`.

@@ -1,0 +1,67 @@
+# NexusDMZ, local development (intent/32 in the NexusLMS repo).
+# Its own compose project and network: nothing is shared with NexusLMS's
+# nexus_* containers. NexusLMS dev reaches it at http://host.docker.internal:8090.
+name: nexusdmz
+
+services:
+  dmz_postgres:
+    image: postgres:17-alpine
+    container_name: dmz_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexusdmz}
+      POSTGRES_USER: ${POSTGRES_USER:-nexusdmz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # This machine only, on its own port (NexusLMS dev uses 5432).
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - dmz_postgres_data:/var/lib/postgresql/data
+
+  dmz_redis:
+    image: redis:7-alpine
+    container_name: dmz_redis
+    restart: unless-stopped
+    volumes:
+      - dmz_redis_data:/data
+
+  dmz_php:
+    build: ./docker/php
+    container_name: dmz_php
+    restart: unless-stopped
+    volumes:
+      - ./backend:/var/www/html
+    depends_on: [dmz_postgres, dmz_redis]
+
+  dmz_queue:
+    build: ./docker/php
+    container_name: dmz_queue
+    restart: unless-stopped
+    command: php artisan queue:work --tries=5 --sleep=1
+    volumes:
+      - ./backend:/var/www/html
+    depends_on: [dmz_postgres, dmz_redis]
+
+  dmz_scheduler:
+    build: ./docker/php
+    container_name: dmz_scheduler
+    restart: unless-stopped
+    command: php artisan schedule:work
+    volumes:
+      - ./backend:/var/www/html
+    depends_on: [dmz_postgres, dmz_redis]
+
+  dmz_nginx:
+    image: nginx:alpine
+    container_name: dmz_nginx
+    restart: unless-stopped
+    ports:
+      - "8090:80"
+    volumes:
+      - ./backend:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on: [dmz_php]
+
+volumes:
+  dmz_postgres_data:
+  dmz_redis_data:

@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Services;
+
+/**
+ * The events NexusDMZ accepts (intent/32 decision 3; round 1 = the decided
+ * first set). Each type's payload rules, as Laravel validation. Every
+ * student event carries the DMZ student ID (decision 21) and the NexusLMS
+ * user id. Format versions accepted: the current and the one before
+ * (intent/32 "Format version").
+ */
+final class EventTypes
+{
+    public const FORMAT_VERSIONS = ['1'];
+
+    /** @return array<string, array<string, mixed>> */
+    public static function rules(): array
+    {
+        $student = ['dmz_student_id' => ['required', 'string', 'max:30'], 'lms_user_id' => ['required', 'integer']];
+
+        return [
+            'group.joined' => $student + [
+                'lms_group_id' => ['required', 'integer'],
+                'group_name' => ['required', 'string', 'max:255'],
+                'company_id' => ['nullable', 'string', 'max:64'],
+            ],
+            'group.left' => $student + [
+                'lms_group_id' => ['required', 'integer'],
+            ],
+            'enrollment.created' => $student + [
+                'lms_enrollment_id' => ['required', 'integer'],
+                'lms_course_id' => ['required', 'integer'],
+                'course_code' => ['nullable', 'string', 'max:255'],
+                'course_title' => ['nullable', 'string', 'max:255'],
+                'company_id' => ['nullable', 'string', 'max:64'],
+                'status' => ['required', 'string', 'max:30'],
+                'enrolled_at' => ['nullable', 'date'],
+                'expires_at' => ['nullable', 'date'],
+            ],
+            'enrollment.status_changed' => $student + [
+                'lms_enrollment_id' => ['required', 'integer'],
+                'status' => ['required', 'string', 'max:30'],
+                'final_score' => ['nullable', 'numeric', 'between:0,100'],
+                'expires_at' => ['nullable', 'date'],
+            ],
+            'question.answered' => $student + [
+                'lms_enrollment_id' => ['nullable', 'integer'],
+                'serial' => ['required', 'string', 'max:64'],
+                'version' => ['required', 'integer', 'min:1'],
+                'correct' => ['required', 'boolean'],
+                'seconds' => ['nullable', 'integer', 'min:0'],
+                'kind' => ['required', 'in:exam,practice,quiz'],
+            ],
+        ];
+    }
+
+    /** Fields that must never arrive (intent/32: these never leave NexusLMS). */
+    public const FORBIDDEN_KEYS = ['password', 'identity_answers', 'identity_answer', 'staff_notes', 'note'];
+}

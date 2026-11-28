@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Answer;
+use App\Models\Enrollment;
+use App\Models\Event;
+use App\Models\Group;
+use App\Models\GroupMembership;
+use App\Models\Person;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Turns a school's stored, not-yet-projected events into the read tables,
+ * in the order they happened. An event whose student isn't registered (or
+ * was purged) is marked with the error and left; everything else carries
+ * on. One job per school at a time.
+ */
+class ProjectEvents implements ShouldQueue, ShouldBeUnique
+{
+    use Dispatchable, Queueable;
+
+    public int $tries = 5;
+
+    public function __construct(public int $schoolId) {}
+
+    public function uniqueId(): string
+    {
+        return (string) $this->schoolId;
+    }
+
+    public function handle(): void
+    {
+        Event::where('school_id', $this->schoolId)->whereNull('projected_at')->whereNull('projection_error')
+            ->orderBy('occurred_at')->orderBy('id')
+            ->chunkById(500, function ($events) {
+                foreach ($events as $event) {
+                    DB::transaction(function () use ($event) {
+                        $error = $this->project($event);
+                        $event->forceFill(['projected_at' => $error ? null : now(), 'projection_error' => $error])->saveQuietly();
+                    });
+                }
+            });
+    }
+
+    /** @return string|null an error, or null when projected */
+    private function project(Event $event): ?string
+    {
+        $p = $event->payload;
+        $person = Person::where('dmz_id', $p['dmz_student_id'] ?? '')->first();
+        if (! $person) {
+            return 'unknown_student';
+        }
+        $at = Carbon::parse($event->occurred_at);
+
+        switch ($event->type) {
+            case 'group.joined':
+                $group = Group::updateOrCreate(
+                    ['school_id' => $event->school_id, 'lms_group_id' => $p['lms_group_id']],
+                    ['name' => $p['group_name'], 'company_id' => $p['company_id'] ?? null],
+                );
+                // A student is in one group at a time (NexusLMS Groups): joining closes the last one.
+                GroupMembership::where('school_id', $event->school_id)->where('person_id', $person->id)->whereNull('left_at')
+                    ->where('group_id', '!=', $group->id)->update(['left_at' => $at]);
+                GroupMembership::firstOrCreate(
+                    ['school_id' => $event->school_id, 'person_id' => $person->id, 'group_id' => $group->id, 'left_at' => null],
+                    ['joined_at' => $at],
+                );
+
+                return null;
+
+            case 'group.left':
+                $group = Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->first();
+                if ($group) {
+                    GroupMembership::where('person_id', $person->id)->where('group_id', $group->id)->whereNull('left_at')->update(['left_at' => $at]);
+                }
+
+                return null;
+
+            case 'enrollment.created':
+                $enrollment = Enrollment::updateOrCreate(
+                    ['school_id' => $event->school_id, 'lms_enrollment_id' => $p['lms_enrollment_id']],
+                    [
+                        'person_id' => $person->id,
+                        'lms_course_id' => $p['lms_course_id'],
+                        'course_code' => $p['course_code'] ?? null,
+                        'course_title' => $p['course_title'] ?? null,
+                        'company_id' => $p['company_id'] ?? null,
+                        'status' => $p['status'],
+                        'enrolled_at' => $p['enrolled_at'] ?? $at,
+                        'expires_at' => $p['expires_at'] ?? null,
+                        'status_at' => $at,
+                    ],
+                );
+                DB::table('enrollment_history')->insert(['enrollment_id' => $enrollment->id, 'status' => $p['status'], 'at' => $at, 'created_at' => now(), 'updated_at' => now()]);
+
+                return null;
+
+            case 'enrollment.status_changed':
+                $enrollment = Enrollment::where('school_id', $event->school_id)->where('lms_enrollment_id', $p['lms_enrollment_id'])->first();
+                if (! $enrollment) {
+                    return 'unknown_enrollment';
+                }
+                // Out-of-order arrivals never move an enrollment back in time.
+                if (! $enrollment->status_at || $at->gte($enrollment->status_at)) {
+                    $enrollment->update(array_filter([
+                        'status' => $p['status'],
+                        'final_score' => $p['final_score'] ?? null,
+                        'expires_at' => $p['expires_at'] ?? null,
+                        'status_at' => $at,
+                    ], fn ($v) => $v !== null));
+                }
+                DB::table('enrollment_history')->insert(['enrollment_id' => $enrollment->id, 'status' => $p['status'], 'final_score' => $p['final_score'] ?? null, 'at' => $at, 'created_at' => now(), 'updated_at' => now()]);
+
+                return null;
+
+            case 'question.answered':
+                Answer::create([
+                    'school_id' => $event->school_id,
+                    'person_id' => $person->id,
+                    'lms_enrollment_id' => $p['lms_enrollment_id'] ?? null,
+                    'serial' => $p['serial'],
+                    'version' => $p['version'],
+                    'correct' => (bool) $p['correct'],
+                    'seconds' => $p['seconds'] ?? null,
+                    'kind' => $p['kind'],
+                    'answered_at' => $at,
+                ]);
+
+                return null;
+        }
+
+        return 'unknown_type';
+    }
+}
