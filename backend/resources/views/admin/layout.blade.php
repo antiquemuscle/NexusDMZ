@@ -42,6 +42,7 @@
   <nav class="side">
     <div class="brand">Nexus<span>DMZ</span></div>
     <a href="{{ route('admin.schools') }}" class="{{ request()->routeIs('admin.schools*') ? 'on' : '' }}">Schools</a>
+    <a href="{{ route('admin.consoles') }}" class="{{ request()->routeIs('admin.consoles*') ? 'on' : '' }}">Consoles</a>
     <a href="{{ route('admin.people') }}" class="{{ request()->routeIs('admin.people*') ? 'on' : '' }}">People</a>
     <a href="{{ route('admin.audit') }}" class="{{ request()->routeIs('admin.audit') ? 'on' : '' }}">Audit log</a>
     <form method="post" action="{{ route('admin.logout') }}">@csrf<button class="ghost" style="color:var(--nav-text)">Sign out</button></form>

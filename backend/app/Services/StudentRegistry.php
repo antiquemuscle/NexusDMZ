@@ -29,6 +29,8 @@ use Illuminate\Support\Str;
  */
 class StudentRegistry
 {
+    public function __construct(private Feed $feed) {}
+
     /**
      * @param  array{lms_user_id: int, first_name: string, last_name: string, email?: ?string, phones?: list<string>}  $input
      * @return array{dmz_student_id: string, match: string, possible_duplicate: bool}
@@ -45,14 +47,19 @@ class StudentRegistry
             if ($existing) {
                 // A login already registered: keep its person, refresh its contacts.
                 $person = $existing->person;
+                $before = Feed::studentData($person);
                 $person->update(['first_name' => trim($input['first_name']), 'last_name' => trim($input['last_name']), 'first_key' => $first, 'last_key' => $last]);
                 $this->addContacts($person, $email, $phones);
+                if (Feed::studentData($person) !== $before) {
+                    $this->feed->student($person, $school->id);
+                }
 
                 return ['dmz_student_id' => $person->dmz_id, 'match' => $existing->match, 'possible_duplicate' => $existing->possible_duplicate_at !== null && $existing->duplicate_resolution === null];
             }
 
             $person = $this->find($first, $last, $email, $phones);
             $match = $person ? 'known' : 'new';
+            $before = $person ? Feed::studentData($person) : null;
             $person ??= Person::create([
                 'dmz_id' => 'dmz_'.strtolower((string) Str::ulid()),
                 'first_name' => trim($input['first_name']),
@@ -61,6 +68,9 @@ class StudentRegistry
                 'last_key' => $last,
             ]);
             $this->addContacts($person, $email, $phones);
+            if (Feed::studentData($person) !== $before) {
+                $this->feed->student($person, $school->id);
+            }
 
             // Known, through another login (here or in another school): a possible duplicate.
             $duplicate = $match === 'known';

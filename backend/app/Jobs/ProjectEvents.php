@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\Group;
 use App\Models\GroupMembership;
 use App\Models\Person;
+use App\Services\Feed;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -34,15 +35,18 @@ class ProjectEvents implements ShouldQueue, ShouldBeUnique
         return (string) $this->schoolId;
     }
 
-    public function handle(): void
+    public function handle(Feed $feed): void
     {
         Event::where('school_id', $this->schoolId)->whereNull('projected_at')->whereNull('projection_error')
             ->orderBy('occurred_at')->orderBy('id')
-            ->chunkById(500, function ($events) {
+            ->chunkById(500, function ($events) use ($feed) {
                 foreach ($events as $event) {
-                    DB::transaction(function () use ($event) {
+                    DB::transaction(function () use ($event, $feed) {
                         $error = $this->project($event);
                         $event->forceFill(['projected_at' => $error ? null : now(), 'projection_error' => $error])->saveQuietly();
+                        if (! $error) {
+                            $feed->event($event); // consoles read it from the feed (docs/api/console.md)
+                        }
                     });
                 }
             });

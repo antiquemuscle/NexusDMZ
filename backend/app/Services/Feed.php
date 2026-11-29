@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Enrollment;
+use App\Models\Event;
+use App\Models\FeedItem;
+use App\Models\Group;
+use App\Models\Person;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The feed consoles read "since my last position" (intent/32 decision 28;
+ * docs/api/console.md). A row is written when an event is placed in the
+ * tables, when a registration changes a student, and when a student is
+ * purged.
+ *
+ * Positions are handed out one writer at a time (a transaction-level
+ * advisory lock held until commit), so position N is always committed
+ * before N+1 exists. That is what lets a reader trust "everything up to
+ * the newest position I saw" and never skip a row that committed late.
+ */
+class Feed
+{
+    private const LOCK = 732101; // any constant; one lock for the whole feed
+
+    public function append(?int $schoolId, string $type, ?string $dmzId, ?string $companyId, array $data, mixed $occurredAt): FeedItem
+    {
+        return DB::transaction(function () use ($schoolId, $type, $dmzId, $companyId, $data, $occurredAt) {
+            DB::statement('SELECT pg_advisory_xact_lock(?)', [self::LOCK]);
+
+            return FeedItem::create([
+                'school_id' => $schoolId,
+                'type' => $type,
+                'dmz_id' => $dmzId,
+                'company_id' => $companyId,
+                'data' => $data,
+                'occurred_at' => $occurredAt,
+                'created_at' => now(),
+            ]);
+        });
+    }
+
+    /** An event just placed in the tables, with its company worked out from them. */
+    public function event(Event $event): FeedItem
+    {
+        $p = $event->payload;
+        $enrollmentCompany = fn () => isset($p['lms_enrollment_id'])
+            ? Enrollment::where('school_id', $event->school_id)->where('lms_enrollment_id', $p['lms_enrollment_id'])->value('company_id')
+            : null;
+        $company = match ($event->type) {
+            'group.joined', 'enrollment.created' => $p['company_id'] ?? null,
+            'group.left' => Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->value('company_id'),
+            'enrollment.status_changed', 'question.answered' => $enrollmentCompany(),
+            default => null,
+        };
+        $data = Arr::except($p, ['dmz_student_id', 'lms_user_id', 'company_id']);
+        foreach (['enrolled_at', 'expires_at'] as $field) { // times in UTC with Z, like every console answer
+            if (! empty($data[$field])) {
+                $data[$field] = \Illuminate\Support\Carbon::parse($data[$field])->utc()->toIso8601ZuluString();
+            }
+        }
+
+        return $this->append($event->school_id, $event->type, $p['dmz_student_id'] ?? null, $company, $data, $event->occurred_at);
+    }
+
+    /** A student's names or contacts, as registered (new, or changed). */
+    public function student(Person $person, int $schoolId): FeedItem
+    {
+        return $this->append($schoolId, 'student.updated', $person->dmz_id, null, self::studentData($person), now());
+    }
+
+    /** A purge: the student's rows leave the feed, and consoles are told to drop them. */
+    public function purged(string $dmzId): void
+    {
+        DB::transaction(function () use ($dmzId) {
+            FeedItem::where('dmz_id', $dmzId)->delete();
+            $this->append(null, 'student.purged', $dmzId, null, [], now());
+        });
+    }
+
+    /** @return array{first_name: string, last_name: string, emails: list<string>, phones: list<string>} */
+    public static function studentData(Person $person): array
+    {
+        $contacts = $person->contacts()->orderBy('id')->get(['kind', 'value']);
+
+        return [
+            'first_name' => $person->first_name,
+            'last_name' => $person->last_name,
+            'emails' => $contacts->where('kind', 'email')->pluck('value')->values()->all(),
+            'phones' => $contacts->where('kind', 'phone')->pluck('value')->map(fn ($v) => '+'.$v)->values()->all(),
+        ];
+    }
+}

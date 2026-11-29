@@ -1,0 +1,464 @@
+# NexusDMZ console API for LEXaiNOVA (format 1)
+
+This document is for the people building **LEXaiNOVA**, the management
+console. It describes everything LEXaiNOVA can read from **NexusDMZ**, and
+the one thing it can write there, and how to connect.
+
+## 1. How the parts fit
+
+```
+ NexusLMS school ─┐                          ┌──── LEXaiNOVA
+ NexusLMS school ─┼──▶  NexusDMZ  ◀──────────┤
+ NexusLMS school ─┘   (central store)        └──── another console
+      schools send to the DMZ        consoles ask the DMZ
+```
+
+- **NexusLMS schools send** student activity to NexusDMZ, usually within
+  a minute of it happening. They send:
+  - students;
+  - group membership;
+  - enrollments and their status;
+  - every question answered;
+  - their question banks.
+- **NexusDMZ is the central store.** It's the authoritative place for
+  consoles to get this data. Consoles never talk to NexusLMS.
+- **LEXaiNOVA asks NexusDMZ for what it needs.** NexusDMZ never calls out:
+  there are no webhooks. LEXaiNOVA needs no open inbound port, and it can
+  sit behind any firewall that allows outbound HTTPS.
+- **To stay current,** LEXaiNOVA reads the feed (section 7) as often as it
+  likes. Every few seconds is fine, and each read returns only what's new.
+- **LEXaiNOVA never writes student data.** The only thing it writes is the
+  who-sees-what rules for its own users (section 9).
+
+## 2. Getting connected
+
+The NexusDMZ administrator sets LEXaiNOVA up and sends you three things by
+a private channel:
+
+| You receive | Example | Notes |
+|---|---|---|
+| Base URL | `https://dmz.example.com` | HTTPS only in production. |
+| Key ID | `ck_7q2m…` | Sent with every request. Not secret on its own. |
+| Secret | 48 characters | Shown once, when issued. Keep it in your secret store, never in code or logs. |
+
+The administrator also sets what LEXaiNOVA may have, called its **scopes**
+(section 6). Until it has at least one scope, every list comes back empty.
+
+**Rotating keys:** a console can hold two live keys at once. To rotate, ask
+for a new key, switch LEXaiNOVA to it, and then ask for the old one to be
+revoked. Nothing is refused while you switch.
+
+Check the connection with `GET /v1/console/ping` (section 8.1).
+
+## 3. Signing every request
+
+Every request carries four headers:
+
+| Header | Value |
+|---|---|
+| `X-NexusDMZ-Key` | Your key ID. |
+| `X-NexusDMZ-Timestamp` | The current time in Unix seconds. Refused if more than 300 seconds off NexusDMZ's clock, so keep your clock synced (NTP). |
+| `X-NexusDMZ-Nonce` | 16 to 64 random characters, new for every request. A nonce seen before is refused as a replay. |
+| `X-NexusDMZ-Signature` | Lower-case hex HMAC-SHA256 of the string below, keyed with your secret. |
+
+The signed string is five parts joined by a single newline (`\n`):
+
+```
+<timestamp>
+<nonce>
+<METHOD>                 GET, PUT or DELETE, upper case
+<path and query>         exactly as sent, e.g. /v1/console/feed?after=1200&limit=500
+<body>                   the exact bytes sent; empty for GET and DELETE
+```
+
+The query string is part of what's signed, so sign the URL exactly as you
+send it: same parameter order, same encoding. Leave the host out.
+
+When a request is refused, the answer is `401` with
+`{"error": "<code>"}`:
+
+| Code | Meaning |
+|---|---|
+| `unsigned` | A header is missing. |
+| `stale_timestamp` | The timestamp is more than 300 seconds from NexusDMZ's clock. |
+| `bad_nonce` | The nonce isn't 16 to 64 characters. |
+| `unknown_key` | The key doesn't exist, has been revoked, or the console is suspended. |
+| `bad_signature` | The signature doesn't match. Check the path, the query and the body bytes. |
+| `replayed` | That nonce has been used already. |
+
+### Example: Python (standard library only)
+
+```python
+import hashlib, hmac, json, os, secrets, time, urllib.request
+
+BASE = os.environ["DMZ_URL"]        # e.g. https://dmz.example.com
+KEY_ID = os.environ["DMZ_KEY"]      # ck_...
+SECRET = os.environ["DMZ_SECRET"]
+
+def call(method, path_and_query, body=None):
+    data = b"" if body is None else json.dumps(body).encode()
+    ts, nonce = str(int(time.time())), secrets.token_hex(16)
+    signed = "\n".join([ts, nonce, method.upper(), path_and_query, data.decode()])
+    sig = hmac.new(SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(BASE + path_and_query, data=data or None, method=method, headers={
+        "X-NexusDMZ-Key": KEY_ID, "X-NexusDMZ-Timestamp": ts, "X-NexusDMZ-Nonce": nonce,
+        "X-NexusDMZ-Signature": sig, "Content-Type": "application/json", "Accept": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)
+
+print(call("GET", "/v1/console/ping"))
+```
+
+### Example: Node.js 18+
+
+```js
+import crypto from "node:crypto";
+
+const BASE = process.env.DMZ_URL, KEY_ID = process.env.DMZ_KEY, SECRET = process.env.DMZ_SECRET;
+
+export async function call(method, pathAndQuery, body) {
+  const data = body === undefined ? "" : JSON.stringify(body);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const signed = [ts, nonce, method.toUpperCase(), pathAndQuery, data].join("\n");
+  const sig = crypto.createHmac("sha256", SECRET).update(signed).digest("hex");
+  const res = await fetch(BASE + pathAndQuery, {
+    method, body: data || undefined,
+    headers: { "X-NexusDMZ-Key": KEY_ID, "X-NexusDMZ-Timestamp": ts, "X-NexusDMZ-Nonce": nonce,
+               "X-NexusDMZ-Signature": sig, "Content-Type": "application/json", "Accept": "application/json" },
+  });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+```
+
+## 4. Conventions
+
+- **Format version:** every answer carries `"format_version": "1"`, and
+  every body you send must carry it too. When the format changes, NexusDMZ
+  will accept the current version and the one before for a while, so the
+  parts can be upgraded at different times.
+- **Times:** UTC, ISO 8601, ending in `Z`, for example
+  `2026-11-28T15:04:05Z`.
+- **Lists page by ID:**
+  - send `after` (default 0) and `limit` (default 500, at most 1000);
+  - the answer gives `data` and `next`;
+  - pass `next` as `after` to get the following page;
+  - `next` is `null` on the last page.
+- **Rate limit:** 600 requests a minute per console. Over that, the answer
+  is `429` with a `Retry-After` header.
+- **Other errors:** `{"format_version": "1", "error": "<code>"}`, with
+  - `403` for not allowed (codes below);
+  - `404` `not_found`;
+  - `422` `invalid`, with `errors` by field.
+- **Unknown fields:** ignore fields you don't recognise. New fields may be
+  added within format 1. Removing or renaming a field means a new format.
+
+## 5. Identifiers
+
+| Thing | Identifier | Notes |
+|---|---|---|
+| Student | `dmz_student_id`, e.g. `dmz_01kx…` | Issued by NexusDMZ and permanent. One person enrolled at several schools on the same DMZ is one student here, as far as the DMZ can match them (names plus phone number). |
+| School | `school`, a 26-character school ID | Permanent, never reused. `GET /v1/console/schools` gives the names. |
+| Company | `company_id`, e.g. `HARBOR` | Set on groups in NexusLMS. `null` on a student's record means the student is **independent**: not enrolled through a company. |
+| Group | `school` + `lms_group_id` | |
+| Enrollment | `school` + `lms_enrollment_id` | Use the pair as your key. |
+| Course | `course.lms_course_id`, `course.code` | The code is the stable one across schools. |
+| Question | `serial` + `version` | A serial is unique within a school. A version never changes once sent: a change to a question is a new version. Every answer names the version that was asked. |
+
+## 6. What LEXaiNOVA may see
+
+Three layers decide this.
+
+**1. The console's scopes**, set by the NexusDMZ administrator. They're
+the outer limit. Each scope is:
+
+- a **school**, or every school;
+- a **company**, or every company plus every independent student;
+- whether the console may read **question content**.
+
+A company scope also covers independent students who have given that
+company permission. NexusLMS doesn't send permissions yet (section 10), so
+for now a company scope covers only that company's own records. A
+whole-school scope also shows students who have no enrollment or group
+yet.
+
+**2. A LEXaiNOVA user's access rule**, held in NexusDMZ (section 9). Add
+`as=<user email>` to any read, and NexusDMZ narrows the answer to that
+user's rule, inside the console's scopes:
+
+- `companies: null` means everything the console has;
+- a list means only those companies (and their permitted independents);
+- `see_questions` says whether the user may read question content.
+
+A user with no rule gets `403 no_access_rule`. Without `as`, you get
+everything the console has. LEXaiNOVA is then responsible for limiting
+what each of its users sees.
+
+**3. Question content** (the wording, options and answer) is only for
+privileged accounts. Students never use consoles. `GET /v1/console/questions`
+answers `403 questions_not_allowed` unless both of these are true:
+- a scope allows question content;
+- if `as` names a user, that user's rule has `see_questions`.
+
+Answers (right or wrong, and time taken) aren't question content, and are
+readable within scope.
+
+## 7. Keeping a copy up to date: the feed
+
+`GET /v1/console/feed?after=<position>&limit=<n>` returns everything
+LEXaiNOVA may see that changed after that position, oldest first.
+
+```json
+{
+  "format_version": "1",
+  "items": [
+    { "position": 1201, "type": "enrollment.created", "occurred_at": "2026-11-28T09:30:00Z",
+      "school": "01kx3v9q4m7d2s8a6h1c5e0r9t", "dmz_student_id": "dmz_01kx…", "company_id": "HARBOR",
+      "data": { "lms_enrollment_id": 19430, "lms_course_id": 3, "course_code": "TX-AL-101",
+                "course_title": "Texas All-Lines Adjuster", "status": "active",
+                "enrolled_at": "2026-11-28T09:30:00Z", "expires_at": "2027-05-27T09:30:00Z" } }
+  ],
+  "position": 1201,
+  "more": false
+}
+```
+
+### How to read it
+
+1. Start with `after=0`. Read until `more` is `false`.
+2. Apply the items in order, then save `position`. That's where the next
+   read starts.
+3. Read again whenever you like. With nothing new, `items` is empty and
+   `position` stays the same.
+
+Items are given at least once. If LEXaiNOVA stops after applying items but
+before saving the position, it will receive them again, so applying an
+item twice must be harmless. Upserting on the identifiers in section 5
+does that.
+
+Positions only move forward. NexusDMZ never inserts an item behind a
+position it has already handed out, so nothing is missed between reads.
+
+### Item types
+
+| `type` | `data` | What to do |
+|---|---|---|
+| `student.updated` | `first_name`, `last_name`, `emails`, `phones` (E.164, e.g. `+17135550101`) | A new student, or changed names or contacts. Upsert by `dmz_student_id`. |
+| `student.purged` | (empty) | NexusDMZ's administrator has removed this student, for example after a privacy request. **Delete everything you hold about them.** Sent to every console. |
+| `group.joined` | `lms_group_id`, `group_name` | The student joined the group. `company_id` on the item is the group's company. A student is in one group at a time per school, so joining closes their previous one. |
+| `group.left` | `lms_group_id` | The student left the group. |
+| `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `status`, `enrolled_at`, `expires_at` | A new enrollment. |
+| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100 or null), `expires_at` | Keep the status with the latest `occurred_at`. An older change can arrive after a newer one. |
+| `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` | One question asked and answered. |
+
+**Enrollment status:**
+
+| `status` | Meaning |
+|---|---|
+| `active` | Enrolled, not begun. |
+| `in_progress` | Begun. |
+| `completed` | Finished and passed. |
+| `failed` | Finished, not passed. |
+| `expired` | Time ran out. |
+| `blocked` | Held by the school. |
+| `cancelled` | Cancelled. |
+
+A school can reopen an enrollment, so a status can go back to `active` or
+`in_progress`.
+
+**Answer `kind`:**
+- `exam`: the course's final exam;
+- `quiz`: any other graded exam;
+- `practice`: practice questions.
+
+### When to use the lists instead
+
+- **First load:** reading the whole feed from 0 works. For a large DMZ, the
+  lists in section 8 are quicker. Load them, then read the feed from its
+  current position: call the feed once with a large `after` such as
+  `999999999999` and keep the `position` it returns.
+- **An item names a student you don't have:** this happens when a student
+  comes into your scope through a later change. Fetch
+  `GET /v1/console/students/{dmz_student_id}`.
+- **Your scopes change:** if the administrator widens them, older records
+  in the new area aren't sent through the feed again. Reload from the
+  lists. If they're narrowed, drop what you can no longer see.
+
+## 8. Reads
+
+All reads are `GET` and accept `as=<user email>` (section 6). Lists accept
+`after` and `limit` (section 4).
+
+### 8.1 `GET /v1/console/ping`
+
+```json
+{ "format_version": "1", "console": "LEXaiNOVA", "manages_access": true,
+  "scopes": [ { "school": null, "company_id": "HARBOR", "see_questions": false } ],
+  "as": null }
+```
+
+With `as`, `as` shows that user's rule.
+
+### 8.2 `GET /v1/console/schools`
+
+The schools in your scopes. Not paged.
+
+```json
+{ "format_version": "1", "data": [
+  { "uid": "01kx3v9q4m7d2s8a6h1c5e0r9t", "name": "Gulf Coast Claims Institute", "status": "active",
+    "last_event_at": "2026-11-28T21:25:02Z" } ] }
+```
+
+### 8.3 `GET /v1/console/companies`
+
+The companies you may know about. Not paged.
+
+```json
+{ "format_version": "1", "data": [ { "company_id": "HARBOR", "name": "Harbor Insurance" } ] }
+```
+
+### 8.4 `GET /v1/console/groups`
+
+A list. `members` counts the students in the group now.
+
+```json
+{ "format_version": "1", "next": null, "data": [
+  { "school": "01kx…", "lms_group_id": 11, "name": "Harbor", "company_id": "HARBOR", "members": 25 } ] }
+```
+
+### 8.5 `GET /v1/console/students`
+
+A list of the students you may see: those with at least one visible
+enrollment or group, plus, under a whole-school scope, that school's
+students who have neither yet.
+
+```json
+{ "format_version": "1", "next": 3, "data": [
+  { "dmz_student_id": "dmz_01kx…", "first_name": "Ana", "last_name": "Tester",
+    "emails": ["ana@example.com"], "phones": ["+17135550101"], "updated_at": "2026-11-28T09:00:00Z" } ] }
+```
+
+### 8.6 `GET /v1/console/students/{dmz_student_id}`
+
+One student, with the groups and enrollments you may see, and each
+enrollment's status history. `404 not_found` if the student is outside your
+view.
+
+```json
+{ "format_version": "1", "data": {
+  "dmz_student_id": "dmz_01kx…", "first_name": "Ana", "last_name": "Tester",
+  "emails": ["ana@example.com"], "phones": ["+17135550101"],
+  "groups": [ { "school": "01kx…", "lms_group_id": 11, "name": "Harbor", "company_id": "HARBOR",
+                "joined_at": "2026-11-28T09:00:00Z", "left_at": null } ],
+  "enrollments": [ { "id": 52, "school": "01kx…", "lms_enrollment_id": 19430, "dmz_student_id": "dmz_01kx…",
+                     "company_id": "HARBOR",
+                     "course": { "lms_course_id": 3, "code": "TX-AL-101", "title": "Texas All-Lines Adjuster" },
+                     "status": "completed", "final_score": 88.5,
+                     "enrolled_at": "2026-11-28T09:30:00Z", "expires_at": "2027-05-27T09:30:00Z",
+                     "status_at": "2026-12-04T16:10:00Z",
+                     "history": [ { "status": "active", "final_score": null, "at": "2026-11-28T09:30:00Z" },
+                                  { "status": "completed", "final_score": 88.5, "at": "2026-12-04T16:10:00Z" } ] } ] } }
+```
+
+### 8.7 `GET /v1/console/enrollments`
+
+A list of enrollments, each shaped as in 8.6 but without `history`.
+
+### 8.8 `GET /v1/console/answers`
+
+A list of every question answered, oldest first. This is the raw data for
+statistics: school against school, and each question across schools.
+
+```json
+{ "format_version": "1", "next": 1000, "data": [
+  { "id": 1, "school": "01kx…", "dmz_student_id": "dmz_01kx…", "company_id": "HARBOR",
+    "lms_enrollment_id": 19430, "serial": "GCC-Q-000123", "version": 2,
+    "correct": true, "seconds": 14, "kind": "exam", "answered_at": "2026-11-28T10:00:00Z" } ] }
+```
+
+### 8.9 `GET /v1/console/questions`
+
+Question content, for privileged use only (section 6). It's a list, and
+`serial=<serial>` narrows it to one question. Every version is included,
+so you can look up any answer's version.
+
+```json
+{ "format_version": "1", "next": null, "data": [
+  { "school": "01kx…", "serial": "GCC-Q-000123", "current_version": 2,
+    "objective_code": "POL-01", "concentration_code": "POL",
+    "versions": [
+      { "version": 1, "content": { "type": "multichoice", "text": "…", "options": [ … ], "answer": "…" } },
+      { "version": 2, "content": { "type": "multichoice", "text": "…", "options": [ … ], "answer": "…",
+                                   "translations": { "es": { … } }, "explanation": "…" } } ] } ] }
+```
+
+`content` is the school's question as NexusLMS holds it. Treat its inner
+shape as informational. Format 1 guarantees `type` and `text` only.
+
+## 9. Who-sees-what rules (the one write)
+
+These rules are held in NexusDMZ, so a change applies the same way in
+every console. Only a console the administrator has allowed to manage
+access can change them (`"manages_access": true` in ping), and only on
+behalf of one of its admin-level users, named in `changed_by`. Every change
+is written to NexusDMZ's audit log with that name.
+
+**`GET /v1/console/access`:** every rule.
+
+```json
+{ "format_version": "1", "data": [
+  { "user": "manager@harbor.example", "companies": ["HARBOR"], "see_questions": false,
+    "updated_by": "admin@lexainova.example", "updated_at": "2026-11-28T22:00:00Z" } ] }
+```
+
+**`PUT /v1/console/access/{user email}`:** set one user's rule. It creates
+the rule or replaces it.
+
+```json
+{ "format_version": "1", "companies": ["HARBOR"], "see_questions": false,
+  "changed_by": "admin@lexainova.example" }
+```
+
+- `companies: null` means everything the console has.
+- `[]` means nothing.
+- Emails are compared in lower case.
+- The answer is the saved rule.
+
+**`DELETE /v1/console/access/{user email}?changed_by=<admin email>`:**
+removes the rule. That user then gets `403 no_access_rule` on reads made
+with `as`.
+
+| Error | When |
+|---|---|
+| `403 access_not_managed` | This console may not change rules. |
+| `422 invalid` | A field is missing or wrong (see `errors`). |
+| `404 not_found` | Deleting a rule that doesn't exist. |
+
+## 10. Not in format 1 yet
+
+- **Independent students' permission.** Students will give a company
+  permission in their NexusLMS dashboard, and NexusDMZ will apply it as
+  section 6 describes. NexusLMS doesn't send it yet.
+- **More event types.** Format 1 carries the ones in section 7. Others,
+  such as lesson progress and time spent, will come as new item types:
+  ignore types you don't recognise.
+- **Ready-made statistics.** For now LEXaiNOVA aggregates from `answers`
+  and enrollments. Tell us which figures you want served directly.
+- **Webhooks:** not planned. NexusDMZ doesn't call out. Read the feed as
+  often as you need.
+
+## 11. Quick start
+
+1. Get the base URL, key ID and secret from the NexusDMZ administrator.
+2. Call `GET /v1/console/ping` and check that your scopes are what you
+   expect.
+3. Load the lists: schools, companies, groups, students, enrollments and
+   answers, plus questions if you're allowed.
+4. Get the feed's current position (section 7, "When to use the lists
+   instead") and save it.
+5. Loop: read the feed from the saved position, apply the items, and save
+   the new position.
+6. If your users manage who sees what, set their rules with
+   `PUT /v1/console/access/…`, and pass `as=<user>` on reads made for that
+   user.

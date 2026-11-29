@@ -1,0 +1,240 @@
+<?php
+
+namespace App\Http\Controllers\Console;
+
+use App\Models\Person;
+use App\Services\ConsoleAccess;
+use App\Services\Feed;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The console read API's lists and lookups (docs/api/console.md). Every
+ * answer is limited to what the console's scopes allow, narrowed by the
+ * "as" user's access rule when one is named. Lists page by id: pass the
+ * answer's "next" as "after" until it is null.
+ */
+class ReadController extends ConsoleController
+{
+    public function ping(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $console = $access->console;
+
+        return $this->ok([
+            'console' => $console->name,
+            'manages_access' => $console->manages_access,
+            'scopes' => $access->scopes->load('school')->map(fn ($s) => [
+                'school' => $s->school ? ['uid' => $s->school->uid, 'name' => $s->school->name] : null,
+                'company_id' => $s->company_id,
+                'see_questions' => $s->see_questions,
+            ])->values()->all(),
+            'as' => $access->rule ? self::rule($access->rule) : null,
+        ]);
+    }
+
+    public function schools(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $ids = $access->scopes->contains(fn ($s) => $s->school_id === null) ? null : $access->scopes->pluck('school_id')->all();
+        $schools = DB::table('schools')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))->orderBy('name')->get();
+
+        return $this->ok(['data' => $schools->map(fn ($s) => ['uid' => $s->uid, 'name' => $s->name, 'status' => $s->status, 'last_event_at' => self::time($s->last_event_at)])->all()]);
+    }
+
+    public function companies(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $ids = $access->companyIds();
+        $companies = DB::table('companies')->when($ids !== null, fn ($q) => $q->whereIn('company_id', $ids))->orderBy('name')->get();
+
+        return $this->ok(['data' => $companies->map(fn ($c) => ['company_id' => $c->company_id, 'name' => $c->name])->all()]);
+    }
+
+    public function groups(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        [$after, $limit] = $this->page($request);
+        // A group has no student, so only scopes that cover its company (or every company) show it.
+        $q = DB::table('groups')->join('schools', 'schools.id', '=', 'groups.school_id')
+            ->where('groups.id', '>', $after)->orderBy('groups.id')->limit($limit + 1)
+            ->select('groups.*', 'schools.uid as school_uid');
+        $access->records($q, 'groups.school_id', 'groups.company_id', 'NULL');
+
+        return $this->list($q->get(), $limit, fn ($g) => [
+            'school' => $g->school_uid,
+            'lms_group_id' => (int) $g->lms_group_id,
+            'name' => $g->name,
+            'company_id' => $g->company_id,
+            'members' => DB::table('group_memberships')->where('group_id', $g->id)->whereNull('left_at')->count(),
+        ]);
+    }
+
+    public function students(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        [$after, $limit] = $this->page($request);
+        $ids = $access->people(DB::table('people')->where('people.id', '>', $after)->orderBy('people.id')->limit($limit + 1)->select('people.id'))->pluck('id');
+        $people = Person::with('contacts')->whereIn('id', $ids)->orderBy('id')->get();
+
+        return $this->list($people, $limit, fn (Person $p) => ['dmz_student_id' => $p->dmz_id] + Feed::studentData($p) + ['updated_at' => self::time($p->updated_at)]);
+    }
+
+    /** One student: names, groups and enrollments (with their history), as far as this console may see. */
+    public function student(Request $request, string $dmzId)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $id = $access->people(DB::table('people')->where('dmz_id', $dmzId)->select('people.id'))->value('id');
+        if (! $id) {
+            return $this->error('not_found', 404);
+        }
+        $person = Person::find($id);
+
+        $groups = $access->records(
+            DB::table('group_memberships')->join('groups', 'groups.id', '=', 'group_memberships.group_id')->join('schools', 'schools.id', '=', 'groups.school_id')
+                ->where('group_memberships.person_id', $id)->orderBy('group_memberships.joined_at')
+                ->select('groups.lms_group_id', 'groups.name', 'groups.company_id', 'schools.uid as school_uid', 'group_memberships.joined_at', 'group_memberships.left_at'),
+            'group_memberships.school_id', 'groups.company_id', 'group_memberships.person_id',
+        )->get();
+        $enrollments = $this->enrollmentQuery($access)->where('enrollments.person_id', $id)->orderBy('enrollments.id')->get();
+        $history = DB::table('enrollment_history')->whereIn('enrollment_id', $enrollments->pluck('id'))->orderBy('at')->orderBy('id')->get()->groupBy('enrollment_id');
+
+        return $this->ok([
+            'data' => ['dmz_student_id' => $person->dmz_id] + Feed::studentData($person) + [
+                'groups' => $groups->map(fn ($g) => [
+                    'school' => $g->school_uid, 'lms_group_id' => (int) $g->lms_group_id, 'name' => $g->name, 'company_id' => $g->company_id,
+                    'joined_at' => self::time($g->joined_at), 'left_at' => self::time($g->left_at),
+                ])->all(),
+                'enrollments' => $enrollments->map(fn ($e) => self::enrollment($e) + [
+                    'history' => ($history[$e->id] ?? collect())->map(fn ($h) => ['status' => $h->status, 'final_score' => $h->final_score === null ? null : (float) $h->final_score, 'at' => self::time($h->at)])->values()->all(),
+                ])->all(),
+            ],
+        ]);
+    }
+
+    public function enrollments(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        [$after, $limit] = $this->page($request);
+        $q = $this->enrollmentQuery($access)->where('enrollments.id', '>', $after)->orderBy('enrollments.id')->limit($limit + 1);
+
+        return $this->list($q->get(), $limit, fn ($e) => self::enrollment($e));
+    }
+
+    public function answers(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        [$after, $limit] = $this->page($request);
+        $q = DB::table('answers')
+            ->join('schools', 'schools.id', '=', 'answers.school_id')
+            ->join('people', 'people.id', '=', 'answers.person_id')
+            ->leftJoin('enrollments', fn ($j) => $j->on('enrollments.school_id', '=', 'answers.school_id')->on('enrollments.lms_enrollment_id', '=', 'answers.lms_enrollment_id'))
+            ->where('answers.id', '>', $after)->orderBy('answers.id')->limit($limit + 1)
+            ->select('answers.*', 'schools.uid as school_uid', 'people.dmz_id', 'enrollments.company_id');
+        $access->records($q, 'answers.school_id', 'enrollments.company_id', 'answers.person_id');
+
+        return $this->list($q->get(), $limit, fn ($a) => [
+            'id' => (int) $a->id,
+            'school' => $a->school_uid,
+            'dmz_student_id' => $a->dmz_id,
+            'company_id' => $a->company_id,
+            'lms_enrollment_id' => $a->lms_enrollment_id === null ? null : (int) $a->lms_enrollment_id,
+            'serial' => $a->serial,
+            'version' => (int) $a->version,
+            'correct' => (bool) $a->correct,
+            'seconds' => $a->seconds === null ? null : (int) $a->seconds,
+            'kind' => $a->kind,
+            'answered_at' => self::time($a->answered_at),
+        ]);
+    }
+
+    /** Question content: only for consoles (and users) allowed to see it (decision 19). Every version, so any answer can be looked up. */
+    public function questions(Request $request)
+    {
+        $access = $this->access($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $schools = $access->questionSchools();
+        if ($schools === []) {
+            return $this->error('questions_not_allowed', 403);
+        }
+        [$after, $limit] = $this->page($request);
+        $q = DB::table('questions')->join('schools', 'schools.id', '=', 'questions.school_id')
+            ->when($schools !== null, fn ($q) => $q->whereIn('questions.school_id', $schools))
+            ->when($request->query('serial'), fn ($q, $serial) => $q->where('questions.serial', $serial))
+            ->where('questions.id', '>', $after)->orderBy('questions.id')->limit($limit + 1)
+            ->select('questions.*', 'schools.uid as school_uid');
+        $rows = $q->get();
+        $versions = DB::table('question_versions')->whereIn('question_id', $rows->take($limit)->pluck('id'))->orderBy('version')->get()->groupBy('question_id');
+
+        return $this->list($rows, $limit, fn ($row) => [
+            'school' => $row->school_uid,
+            'serial' => $row->serial,
+            'current_version' => (int) $row->current_version,
+            'objective_code' => $row->objective_code,
+            'concentration_code' => $row->concentration_code,
+            'versions' => ($versions[$row->id] ?? collect())->map(fn ($v) => ['version' => (int) $v->version, 'content' => json_decode($v->content, true)])->values()->all(),
+        ]);
+    }
+
+    private function enrollmentQuery(ConsoleAccess $access): \Illuminate\Database\Query\Builder
+    {
+        $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
+            ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
+
+        return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id');
+    }
+
+    private static function enrollment(object $e): array
+    {
+        return [
+            'id' => (int) $e->id,
+            'school' => $e->school_uid,
+            'lms_enrollment_id' => (int) $e->lms_enrollment_id,
+            'dmz_student_id' => $e->dmz_id,
+            'company_id' => $e->company_id,
+            'course' => ['lms_course_id' => (int) $e->lms_course_id, 'code' => $e->course_code, 'title' => $e->course_title],
+            'status' => $e->status,
+            'final_score' => $e->final_score === null ? null : (float) $e->final_score,
+            'enrolled_at' => self::time($e->enrolled_at),
+            'expires_at' => self::time($e->expires_at),
+            'status_at' => self::time($e->status_at),
+        ];
+    }
+
+    public static function rule(\App\Models\AccessRule $rule): array
+    {
+        return [
+            'user' => $rule->user,
+            'companies' => $rule->companies,
+            'see_questions' => $rule->see_questions,
+            'updated_by' => $rule->updated_by_user,
+            'updated_at' => self::time($rule->updated_at),
+        ];
+    }
+}

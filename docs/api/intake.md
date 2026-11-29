@@ -1,7 +1,8 @@
 # NexusDMZ intake API (format 1)
 
 For NexusLMS schools only. NexusLMS calls NexusDMZ; NexusDMZ never calls out
-(NexusLMS intent/32 decision 28). The console read API is a later round.
+(NexusLMS intent/32 decision 28). Consoles read with the console API,
+`docs/api/console.md`.
 
 Base URL: the DMZ's address, for example `http://localhost:8090` in
 development. Every path starts `/v1`. Every body is JSON and carries

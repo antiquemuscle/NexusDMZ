@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 class Purge
 {
+    public function __construct(private Feed $feed) {}
+
     /** @return array<string, int> */
     public function person(string $dmzId, string $reason): array
     {
@@ -30,6 +32,7 @@ class Purge
                 'enrollments' => DB::table('enrollments')->where('person_id', $person->id)->count(),
                 'logins' => DB::table('school_students')->where('person_id', $person->id)->count(),
             ];
+            $this->feed->purged($person->dmz_id); // consoles are told to drop the student
             $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions
             AuditEntry::record('person_purged', "person {$person->dmz_id}", ['reason' => $reason] + $counts);
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\PeopleController;
 use App\Http\Controllers\Admin\SchoolController;
@@ -22,6 +23,14 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/schools/{school}/keys', [SchoolController::class, 'issueKey']);
         Route::post('/schools/{school}/keys/{key}/revoke', [SchoolController::class, 'revokeKey']);
         Route::post('/schools/{school}/status', [SchoolController::class, 'status']);
+        Route::get('/consoles', [ConsoleController::class, 'index'])->name('consoles');
+        Route::post('/consoles', [ConsoleController::class, 'store']);
+        Route::get('/consoles/{console}', [ConsoleController::class, 'show'])->name('consoles.show');
+        Route::post('/consoles/{console}', [ConsoleController::class, 'update']);
+        Route::post('/consoles/{console}/keys', [ConsoleController::class, 'issueKey']);
+        Route::post('/consoles/{console}/keys/{key}/revoke', [ConsoleController::class, 'revokeKey']);
+        Route::post('/consoles/{console}/scopes', [ConsoleController::class, 'addScope']);
+        Route::post('/consoles/{console}/scopes/{scope}/remove', [ConsoleController::class, 'removeScope']);
         Route::get('/people', [PeopleController::class, 'index'])->name('people');
         Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);

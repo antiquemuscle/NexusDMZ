@@ -12,8 +12,11 @@ NexusLMS schools ──push──▶ NexusDMZ ◀──request── management 
 - Round 1 (2026-11-28) holds only what is decided: schools and keys, signed
   intake, student registration and matching, the first events, the question
   bank by serial and version, companies, the purge, and the admin pages
-  (schools, keys, people, audit log). The console API, statistics and the
-  console admin screens come later.
+  (schools, keys, people, audit log).
+- The console read API (2026-11-28; first console LEXaiNOVA): the feed
+  "since my last position", lists and lookups by scope, question content
+  for privileged consoles, and the who-sees-what rules. Admin pages:
+  Consoles. Statistics served directly come later.
 
 ## Run it locally
 
@@ -43,12 +46,20 @@ chmod -R a+rwX backend/storage backend/bootstrap/cache
 | `dmz:company:add <company_id> "<name>"` | Add or rename a company. |
 | `dmz:admin:add <email> "<name>"` | Add an admin (asks for the password). |
 | `dmz:purge <dmz_id> --reason="…"` | Remove a person and everything about them (decision 27). |
+| `dmz:console:add "<name>" [--manages-access]` | Add a management console. |
+| `dmz:console:key:issue <console> [--label=]` | Issue a console key; the secret is shown once. |
+| `dmz:console:key:revoke <key_id>` | Revoke a console key. |
+| `dmz:console:scope <console> [--school=<uid>] [--company=<id>] [--questions]` | Let a console have a school and company (none = all). |
+| `dmz:console:scope:remove <scope_id>` | Remove a scope. |
+| `dmz:feed:backfill` | Fill the console feed from data received before it existed (once). |
 
 Each is recorded in the DMZ's own audit log.
 
 ## API
 
 - `docs/api/intake.md`: what NexusLMS sends, and how requests are signed.
+- `docs/api/console.md`: the console read API. Written for the LEXaiNOVA
+  team, to hand over as it is.
 
 ## Deploying
 
