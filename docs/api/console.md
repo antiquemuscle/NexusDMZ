@@ -27,6 +27,9 @@ the one thing it can write there, and how to connect.
   sit behind any firewall that allows outbound HTTPS.
 - **To stay current,** LEXaiNOVA reads the feed (section 7) as often as it
   likes. Every few seconds is fine, and each read returns only what's new.
+- **Everything NexusLMS sends to NexusDMZ is available to LEXaiNOVA,**
+  including students' names, emails and phone numbers. Scopes and access
+  rules (section 6) decide which records you see, never which fields.
 - **LEXaiNOVA never writes student data.** The only thing it writes is the
   who-sees-what rules for its own users (section 9).
 
