@@ -1,0 +1,61 @@
+# NexusDMZ on a server (first: aisa for testing, 2026-12-04). Run through
+# deploy/compose, never plain docker compose. Differences from the dev file:
+# no published database port, the nginx only on 127.0.0.1:${DMZ_HTTP_PORT}
+# for the server's own HTTPS front (deploy/host-nginx.conf), and no fixed
+# container names, so it sits beside other stacks.
+name: nexusdmz
+
+services:
+  dmz_postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexusdmz}
+      POSTGRES_USER: ${POSTGRES_USER:-nexusdmz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - dmz_postgres_data:/var/lib/postgresql/data
+
+  dmz_redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - dmz_redis_data:/data
+
+  dmz_php:
+    build: ../docker/php
+    image: nexusdmz-php
+    restart: unless-stopped
+    volumes:
+      - ../backend:/var/www/html
+    depends_on: [dmz_postgres, dmz_redis]
+
+  dmz_queue:
+    image: nexusdmz-php
+    restart: unless-stopped
+    command: php artisan queue:work --tries=5 --sleep=1
+    volumes:
+      - ../backend:/var/www/html
+    depends_on: [dmz_php]
+
+  dmz_scheduler:
+    image: nexusdmz-php
+    restart: unless-stopped
+    command: php artisan schedule:work
+    volumes:
+      - ../backend:/var/www/html
+    depends_on: [dmz_php]
+
+  dmz_nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DMZ_HTTP_PORT:-8090}:80"
+    volumes:
+      - ../backend:/var/www/html:ro
+      - ../docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [dmz_php]
+
+volumes:
+  dmz_postgres_data:
+  dmz_redis_data:

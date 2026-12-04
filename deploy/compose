@@ -1,0 +1,6 @@
+#!/bin/bash
+# docker compose for this server's NexusDMZ: the production file and the
+# stack's .env (POSTGRES_PASSWORD, DMZ_HTTP_PORT). Run from anywhere.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec docker compose -p nexusdmz --env-file "$ROOT/.env" -f "$ROOT/deploy/docker-compose.prod.yml" "$@"

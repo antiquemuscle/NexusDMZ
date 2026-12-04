@@ -15,6 +15,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/admin/login');
+        // Behind the server's HTTPS front and the stack's nginx (deploy/): their
+        // X-Forwarded-* headers give the real scheme and client address. Only
+        // private addresses are proxies, so a client can't fake its own IP in
+        // X-Forwarded-For (the sign-in throttle counts by IP).
+        $middleware->trustProxies(at: ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
