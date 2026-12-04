@@ -1,7 +1,50 @@
 # Deploying NexusDMZ
 
-Not yet. The target is a new Linode on Luis's account, once intent/32 issue 5
-is settled (who has root, who holds the keys, backups, how we deploy). The
-scripts will follow NexusLMS `deploy/`: `backup.sh`, `deploy.sh` and a
-`compose` wrapper with a production compose file (HTTPS in front, no
-published database port).
+The long-term home is still open (intent/32 issue 5: a Linode on Luis's
+account was the plan). For testing it runs on **aisa** from 2026-12-04:
+
+| | |
+|---|---|
+| Address | https://nexusdmz.lexainova.com (its own Let's Encrypt certificate, renewed by certbot) |
+| Folder | `/var/www/nexusdmz.lexainova.com` |
+| Front | the server's nginx, `/etc/nginx/sites-available/nexusdmz.conf` (copy in `host-nginx.conf`) |
+| Stack | compose project `nexusdmz`; its nginx on `127.0.0.1:8090` only; no published database port |
+| Backups | `/var/backups/nexusdmz`, a dump before each deploy, kept 14 days |
+
+## Files
+
+- `docker-compose.prod.yml`: the server's stack. Always run it through `compose`.
+- `compose`: `docker compose` with the production file and the stack's `.env`.
+- `backup.sh`: the database dump (skipped on the first deploy).
+- `deploy.sh`: on the server: build, start, `composer install --no-dev`,
+  migrate, cache, restart the workers, health check (`/up`).
+- `push.sh`: from a workstation: copies the committed code (HEAD) to the
+  server with rsync, then runs `backup.sh` and `deploy.sh`. The server has no
+  GitHub key for this repo yet, so it doesn't pull.
+- `host-nginx.conf`: the server's nginx site for the name.
+
+## Deploy
+
+```
+deploy/push.sh aisa /var/www/nexusdmz.lexainova.com
+```
+
+The server's `.env` (POSTGRES_PASSWORD, DMZ_HTTP_PORT) and `backend/.env`
+(APP_KEY, DB_PASSWORD and the rest) are made once on the server and never
+copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
+
+## First admin
+
+On the server, as yourself (it asks for the password; nobody else types it):
+
+```
+cd /var/www/nexusdmz.lexainova.com && sudo deploy/compose exec dmz_php php artisan dmz:admin:add <email> "<name>"
+```
+
+Then sign in at https://nexusdmz.lexainova.com/admin.
+
+## Moving it later
+
+Make the two `.env` files on the new server, run `push.sh` to it, restore a
+dump from `/var/backups/nexusdmz` if the data should come along, point the
+DNS name at the new server and run certbot there.
