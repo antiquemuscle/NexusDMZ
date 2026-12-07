@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Password;
 use App\Models\AuditEntry;
 use App\Models\Company;
 use App\Models\Console;
@@ -67,6 +69,26 @@ Artisan::command('dmz:admin:add {email} {name}', function (string $email, string
     AuditEntry::record('admin_saved', "admin {$user->email}");
     $this->info("Admin {$user->email} can sign in at /admin.");
 })->purpose('Add an admin for the DMZ admin pages');
+
+Artisan::command('dmz:admin:invite {email} {name}', function (string $email, string $name) {
+    // Nobody types a password for someone else: the admin chooses it from a one-use link (7 days).
+    // The DMZ sends no email, so the link is printed for the operator to pass on privately.
+    $email = strtolower(trim($email));
+    if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $this->error('That isn\'t an email address.');
+
+        return 1;
+    }
+    $user = User::firstOrNew(['email' => $email]);
+    $user->name = $name;
+    if (! $user->exists) {
+        $user->password = Hash::make(Str::password(40)); // never told to anyone
+    }
+    $user->save();
+    $token = Password::broker()->createToken($user);
+    AuditEntry::record('admin_invited', "admin {$user->email}");
+    $this->line(rtrim((string) config('app.url'), '/').'/admin/set-password/'.$token.'?email='.urlencode($user->email));
+})->purpose('Add an admin (or re-invite one) and print a one-use set-password link, good for 7 days');
 
 Artisan::command('dmz:purge {dmz_id} {--reason=}', function (string $dmzId, Purge $purge) {
     $reason = trim((string) $this->option('reason'));

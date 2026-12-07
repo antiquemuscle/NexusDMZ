@@ -96,7 +96,8 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            // Admin invites (dmz:admin:invite) are good for 7 days; the DMZ sends no email.
+            'expire' => 10080,
             'throttle' => 60,
         ],
     ],

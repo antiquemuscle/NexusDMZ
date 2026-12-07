@@ -48,4 +48,26 @@ class AdminPagesTest extends IntakeTestCase
         $this->get('/admin/consoles')->assertOk()->assertSee('LEXaiNOVA');
         $this->get('/admin/audit')->assertOk()->assertSee('console_scope_added')->assertSee('console_key_issued');
     }
+    public function test_an_invited_admin_sets_their_own_password_and_can_change_it(): void
+    {
+        $this->artisan('dmz:admin:invite', ['email' => 'Luis@Example.com', 'name' => 'Luis'])->assertSuccessful();
+        $user = User::where('email', 'luis@example.com')->sole();
+        $token = \Illuminate\Support\Facades\Password::broker()->createToken($user); // the printed link carries one like it
+        $this->post('/admin/login', ['email' => 'luis@example.com', 'password' => 'anything at all'])->assertSessionHasErrors('email');
+
+        $this->get('/admin/set-password/wrong?email=luis@example.com')->assertOk()->assertSee('expired');
+        $this->get("/admin/set-password/{$token}?email=luis@example.com")->assertOk()->assertSee('Choose a password');
+        $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'short', 'password_confirmation' => 'short'])->assertSessionHasErrors('password');
+        $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'a long chosen phrase', 'password_confirmation' => 'a long chosen phrase'])->assertRedirect('/admin/schools');
+        $this->assertAuthenticatedAs($user);
+        $this->post('/admin/logout');
+        $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'another long phrase', 'password_confirmation' => 'another long phrase'])->assertSessionHasErrors('email');
+
+        $this->post('/admin/login', ['email' => 'luis@example.com', 'password' => 'a long chosen phrase'])->assertRedirect('/admin/schools');
+        $this->get('/admin/password')->assertOk()->assertSee('My password');
+        $this->post('/admin/password', ['current_password' => 'wrong', 'password' => 'a newer long phrase', 'password_confirmation' => 'a newer long phrase'])->assertSessionHasErrors('current_password');
+        $this->post('/admin/password', ['current_password' => 'a long chosen phrase', 'password' => 'a newer long phrase', 'password_confirmation' => 'a newer long phrase'])->assertRedirect('/admin/password');
+        $this->assertTrue(Hash::check('a newer long phrase', $user->fresh()->password));
+        $this->get('/admin/audit')->assertOk()->assertSee('admin_invited')->assertSee('admin_password_set')->assertSee('admin_password_changed');
+    }
 }

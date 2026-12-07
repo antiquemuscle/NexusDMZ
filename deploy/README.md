@@ -33,15 +33,22 @@ The server's `.env` (POSTGRES_PASSWORD, DMZ_HTTP_PORT) and `backend/.env`
 (APP_KEY, DB_PASSWORD and the rest) are made once on the server and never
 copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 
-## First admin
+## Admins
 
-On the server, as yourself (it asks for the password; nobody else types it):
+Each admin chooses their own password; nobody types one for someone else.
+Invite one on the server:
 
 ```
-cd /var/www/nexusdmz.lexainova.com && sudo deploy/compose exec dmz_php php artisan dmz:admin:add <email> "<name>"
+cd /var/www/nexusdmz.lexainova.com && sudo deploy/compose exec dmz_php php artisan dmz:admin:invite <email> "<name>"
 ```
 
-Then sign in at https://nexusdmz.lexainova.com/admin.
+It prints a one-use set-password link, good for 7 days. The DMZ sends no
+email, so pass the link on privately. Running it again for the same email
+sends a fresh link (use it when someone forgets their password). Admins
+change their password under **My password**; their other sign-ins end.
+
+`dmz:admin:add <email> "<name>"` still works for setting your own password
+at the server.
 
 ## Moving it later
 

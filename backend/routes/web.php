@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AuditController;
 use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\LoginController;
+use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\PeopleController;
 use App\Http\Controllers\Admin\SchoolController;
 use Illuminate\Support\Facades\Route;
@@ -14,8 +15,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:10,1');
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    // A one-use "set your password" link from dmz:admin:invite (7 days).
+    Route::get('/set-password/{token}', [PasswordController::class, 'showSet'])->name('password.set');
+    Route::post('/set-password/{token}', [PasswordController::class, 'set'])->middleware('throttle:10,1');
 
-    Route::middleware('auth')->group(function () {
+    // auth.session: a password change ends the admin's other sign-ins.
+    Route::middleware(['auth', 'auth.session'])->group(function () {
         Route::redirect('/', '/admin/schools');
         Route::get('/schools', [SchoolController::class, 'index'])->name('schools');
         Route::post('/schools', [SchoolController::class, 'store']);
@@ -35,5 +40,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);
         Route::get('/audit', [AuditController::class, 'index'])->name('audit');
+        Route::get('/password', [PasswordController::class, 'showChange'])->name('password');
+        Route::post('/password', [PasswordController::class, 'change'])->middleware('throttle:10,1');
     });
 });
