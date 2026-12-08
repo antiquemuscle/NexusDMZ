@@ -17,7 +17,7 @@ class AdminPagesTest extends IntakeTestCase
     {
         $admin = User::create(['name' => 'Admin', 'email' => 'admin@example.com', 'password' => Hash::make('correct horse battery')]);
         $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'wrong'])->assertSessionHasErrors('email');
-        $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'correct horse battery'])->assertRedirect('/admin/schools');
+        $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'correct horse battery'])->assertRedirect('/admin');
 
         $this->get('/admin/schools')->assertOk()->assertSee('Test School');
         $this->post('/admin/schools', ['uid' => 'bad', 'name' => 'X'])->assertSessionHasErrors('uid');
@@ -58,12 +58,12 @@ class AdminPagesTest extends IntakeTestCase
         $this->get('/admin/set-password/wrong?email=luis@example.com')->assertOk()->assertSee('expired');
         $this->get("/admin/set-password/{$token}?email=luis@example.com")->assertOk()->assertSee('Choose a password');
         $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'short', 'password_confirmation' => 'short'])->assertSessionHasErrors('password');
-        $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'a long chosen phrase', 'password_confirmation' => 'a long chosen phrase'])->assertRedirect('/admin/schools');
+        $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'a long chosen phrase', 'password_confirmation' => 'a long chosen phrase'])->assertRedirect('/admin');
         $this->assertAuthenticatedAs($user);
         $this->post('/admin/logout');
         $this->post("/admin/set-password/{$token}", ['email' => 'luis@example.com', 'password' => 'another long phrase', 'password_confirmation' => 'another long phrase'])->assertSessionHasErrors('email');
 
-        $this->post('/admin/login', ['email' => 'luis@example.com', 'password' => 'a long chosen phrase'])->assertRedirect('/admin/schools');
+        $this->post('/admin/login', ['email' => 'luis@example.com', 'password' => 'a long chosen phrase'])->assertRedirect('/admin');
         $this->get('/admin/password')->assertOk()->assertSee('My password');
         $this->post('/admin/password', ['current_password' => 'wrong', 'password' => 'a newer long phrase', 'password_confirmation' => 'a newer long phrase'])->assertSessionHasErrors('current_password');
         $this->post('/admin/password', ['current_password' => 'a long chosen phrase', 'password' => 'a newer long phrase', 'password_confirmation' => 'a newer long phrase'])->assertRedirect('/admin/password');

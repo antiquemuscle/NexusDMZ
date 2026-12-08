@@ -24,7 +24,7 @@ class LoginController
         $request->session()->regenerate();
         AuditEntry::record('admin_signed_in');
 
-        return redirect()->intended('/admin/schools');
+        return redirect()->intended('/admin');
     }
 
     public function logout(Request $request)

@@ -42,7 +42,7 @@ class PasswordController
         $request->session()->regenerate();
         AuditEntry::record('admin_password_set', "admin {$user->email}", ['via' => 'invite link']);
 
-        return redirect('/admin/schools')->with('status', 'Your password is set. You’re signed in.');
+        return redirect('/admin')->with('status', 'Your password is set. You’re signed in.');
     }
 
     public function showChange()

@@ -33,6 +33,26 @@
   .pill.ok { color:var(--ok); border-color:var(--ok); } .pill.bad { color:var(--bad); border-color:var(--bad); } .pill.warn { color:var(--warn); border-color:var(--warn); }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; } .row > label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
   .stats { display:flex; gap:12px; flex-wrap:wrap; } .stats div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 14px; } .stats b { display:block; font-size:18px; }
+  .navsep { height:1px; background:#ffffff1f; margin:10px 6px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .tile .l { font-size:12px; color:var(--muted); } .tile .v { font-size:24px; font-weight:600; line-height:1.2; margin-top:2px; } .tile .d { font-size:12px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+  table.rep th, table.rep td { padding:6px 8px; font-size:13px; } table.rep td.date { white-space:nowrap; } table.rep td.mono { font-size:11.5px; }
+  .secbar { position:sticky; top:0; z-index:2; background:var(--bg); display:flex; gap:16px; flex-wrap:wrap; align-items:center; padding:8px 0 10px; margin:-4px 0 12px; border-bottom:1px solid var(--line); font-size:13px; }
+  .secbar a { color:var(--text); text-decoration:none; } .secbar a:hover { text-decoration:underline; } .secbar .end { margin-left:auto; }
+  html { scroll-padding-top:56px; }
+  .bars { --series:#257de0; display:flex; align-items:flex-end; gap:4px; height:120px; padding:8px 0 0; border-bottom:1px solid var(--line); }
+  @media (prefers-color-scheme: dark) { .bars { --series:#338ced; } }
+  .bars .b { flex:1; position:relative; height:100%; display:flex; align-items:flex-end; }
+  .bars .b i { display:block; width:100%; background:var(--series); border-radius:4px 4px 0 0; min-height:0; }
+  .bars .b:hover i { filter:brightness(1.12); }
+  .bars .b .tip { display:none; position:absolute; bottom:calc(100% + 4px); left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; white-space:nowrap; box-shadow:0 4px 12px #0002; z-index:3; }
+  .bars .b:hover .tip, .bars .b:focus .tip { display:block; }
+  .barx { display:flex; gap:4px; font-size:11px; color:var(--muted); } .barx span { flex:1; text-align:center; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .grid2 .card { margin-bottom:0; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .flagok { color:var(--ok); } .ro-note { font-size:12px; color:var(--muted); }
   @media (max-width:720px) { .shell { flex-direction:column; } nav.side { width:auto; } main { padding:16px; } }
 </style>
 </head>
@@ -41,13 +61,17 @@
   @auth
   <nav class="side">
     <div class="brand">Nexus<span>DMZ</span></div>
+    <a href="{{ route('admin.dashboard') }}" class="{{ request()->routeIs('admin.dashboard') ? 'on' : '' }}">Overview</a>
+    <a href="{{ route('admin.reports') }}" class="{{ request()->routeIs('admin.reports*', 'admin.exports') ? 'on' : '' }}">Reports</a>
+    <a href="{{ route('admin.oversight') }}" class="{{ request()->routeIs('admin.oversight') ? 'on' : '' }}">Oversight</a>
+    <div class="navsep"></div>
     <a href="{{ route('admin.schools') }}" class="{{ request()->routeIs('admin.schools*') ? 'on' : '' }}">Schools</a>
     <a href="{{ route('admin.consoles') }}" class="{{ request()->routeIs('admin.consoles*') ? 'on' : '' }}">Consoles</a>
-    <a href="{{ route('admin.people') }}" class="{{ request()->routeIs('admin.people*') ? 'on' : '' }}">People</a>
+    <a href="{{ route('admin.people') }}" class="{{ request()->routeIs('admin.people*') ? 'on' : '' }}">Students</a>
     <a href="{{ route('admin.audit') }}" class="{{ request()->routeIs('admin.audit') ? 'on' : '' }}">Audit log</a>
     <a href="{{ route('admin.password') }}" class="{{ request()->routeIs('admin.password') ? 'on' : '' }}">My password</a>
     <form method="post" action="{{ route('admin.logout') }}">@csrf<button class="ghost" style="color:var(--nav-text)">Sign out</button></form>
-    <p class="muted" style="font-size:12px;margin:12px 8px">{{ auth()->user()->email }}</p>
+    <p class="muted" style="font-size:12px;margin:12px 8px">{{ auth()->user()->email }}@if (auth()->user()->isAuditor())<br><span class="pill" style="color:var(--nav-text);margin-top:4px">Auditor · read-only</span>@endif</p>
   </nav>
   @endauth
   <main>

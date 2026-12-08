@@ -36,7 +36,7 @@ copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 ## Admins
 
 Each admin chooses their own password; nobody types one for someone else.
-Invite one on the server:
+Invite one on the server (add `--role=auditor` for a read-only admin: every page, report and export, no changes; re-inviting keeps the role):
 
 ```
 cd /var/www/nexusdmz.lexainova.com && sudo deploy/compose exec dmz_php php artisan dmz:admin:invite <email> "<name>"

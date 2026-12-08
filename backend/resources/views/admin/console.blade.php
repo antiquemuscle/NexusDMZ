@@ -24,18 +24,18 @@
         <td>{{ $s->school?->name ?? 'every school' }}</td>
         <td>{{ $s->company_id ?? 'every company and independent student' }}</td>
         <td>{{ $s->see_questions ? 'yes' : 'no' }}</td>
-        <td><form method="post" action="/admin/consoles/{{ $console->id }}/scopes/{{ $s->id }}/remove">@csrf<button class="ghost">Remove</button></form></td>
+        <td>@unless ($ro)<form method="post" action="/admin/consoles/{{ $console->id }}/scopes/{{ $s->id }}/remove">@csrf<button class="ghost">Remove</button></form>@endunless</td>
       </tr>
     @empty
       <tr><td colspan="4" class="muted">No scope yet: it sees nothing.</td></tr>
     @endforelse
   </table>
-  <form method="post" action="/admin/consoles/{{ $console->id }}/scopes" class="row" style="margin-top:12px">@csrf
+  @unless ($ro)<form method="post" action="/admin/consoles/{{ $console->id }}/scopes" class="row" style="margin-top:12px">@csrf
     <label>School<select name="school_id"><option value="">Every school</option>@foreach ($schools as $school)<option value="{{ $school->id }}">{{ $school->name }}</option>@endforeach</select></label>
     <label>Company<select name="company_id"><option value="">Every company and independent student</option>@foreach ($companies as $company)<option value="{{ $company->company_id }}">{{ $company->name }} ({{ $company->company_id }})</option>@endforeach</select></label>
     <label><input type="checkbox" name="see_questions" value="1"> Question content</label>
     <button>Add scope</button>
-  </form>
+  </form>@endunless
 </div>
 
 <h2>Keys</h2>
@@ -53,7 +53,7 @@
           @if ($k->revoked_at)
             <span class="pill bad">revoked {{ $k->revoked_at->toFormattedDateString() }}</span>
           @else
-            <form method="post" action="/admin/consoles/{{ $console->id }}/keys/{{ $k->id }}/revoke" onsubmit="return confirm('Revoke {{ $k->key_id }}? Requests signed with it will be refused.')">@csrf<button class="danger">Revoke</button></form>
+            @unless ($ro)<form method="post" action="/admin/consoles/{{ $console->id }}/keys/{{ $k->id }}/revoke" onsubmit="return confirm('Revoke {{ $k->key_id }}? Requests signed with it will be refused.')">@csrf<button class="danger">Revoke</button></form>@endunless
           @endif
         </td>
       </tr>
@@ -61,18 +61,18 @@
       <tr><td colspan="5" class="muted">No keys yet.</td></tr>
     @endforelse
   </table>
-  <form method="post" action="/admin/consoles/{{ $console->id }}/keys" class="row" style="margin-top:12px">@csrf
+  @unless ($ro)<form method="post" action="/admin/consoles/{{ $console->id }}/keys" class="row" style="margin-top:12px">@csrf
     <label>Label (optional)<input name="label" placeholder="e.g. LEXaiNOVA production"></label>
     <button>Issue a key</button>
-  </form>
+  </form>@endunless
 </div>
 
 <h2>Settings</h2>
 <div class="card">
-  <form method="post" action="/admin/consoles/{{ $console->id }}" class="row">@csrf
+  @unless ($ro)<form method="post" action="/admin/consoles/{{ $console->id }}" class="row">@csrf
     <label>Status<select name="status"><option value="active" @selected($console->status === 'active')>active</option><option value="suspended" @selected($console->status === 'suspended')>suspended (refuse its requests)</option></select></label>
     <label><input type="checkbox" name="manages_access" value="1" @checked($console->manages_access)> May change who-sees-what for its users</label>
     <button>Save</button>
-  </form>
+  </form>@endunless
 </div>
 @endsection

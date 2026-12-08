@@ -20,6 +20,7 @@
     @endforelse
   </table>
 </div>
+@unless ($ro)
 <h2>Add a console</h2>
 <div class="card">
   <form method="post" action="/admin/consoles" class="row">@csrf
@@ -28,6 +29,7 @@
     <button>Add</button>
   </form>
 </div>
+@endunless
 <h2>Who sees what</h2>
 <div class="card">
   <p class="muted">Rules set by consoles' admin-level users. A rule applies the same way in every console, inside that console's own scopes.</p>

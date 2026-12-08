@@ -1,7 +1,7 @@
 @extends('admin.layout')
-@section('title', 'People')
+@section('title', 'Students')
 @section('content')
-<h1>People</h1>
+<h1>Students</h1>
 <form method="get" class="row card">
   <label>Name, email, phone or DMZ ID<input name="q" value="{{ $q }}" size="40" autofocus></label>
   <button>Search</button>

@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/admin/login');
+        $middleware->alias(['read.only.auditor' => \App\Http\Middleware\ReadOnlyAuditor::class]);
         // Behind the server's HTTPS front and the stack's nginx (deploy/): their
         // X-Forwarded-* headers give the real scheme and client address. Only
         // private addresses are proxies, so a client can't fake its own IP in

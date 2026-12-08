@@ -19,6 +19,7 @@
     @endforelse
   </table>
 </div>
+@unless ($ro)
 <h2>Connect a school</h2>
 <div class="card">
   <p class="muted">The school ID is on NexusLMS → School Settings, at the top.</p>
@@ -28,4 +29,5 @@
     <button>Connect</button>
   </form>
 </div>
+@endunless
 @endsection

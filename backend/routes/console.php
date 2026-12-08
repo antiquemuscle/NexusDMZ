@@ -58,19 +58,33 @@ Artisan::command('dmz:company:add {company_id} {name}', function (string $compan
     $this->info("Saved {$company->company_id}: {$company->name}");
 })->purpose('Add or rename a company');
 
-Artisan::command('dmz:admin:add {email} {name}', function (string $email, string $name) {
+Artisan::command('dmz:admin:add {email} {name} {--role=manager}', function (string $email, string $name) {
+    $role = (string) $this->option('role');
+    if (! in_array($role, User::ROLES, true)) {
+        $this->error('Role is manager or auditor.');
+
+        return 1;
+    }
     $password = $this->secret('Password (12+ characters)');
     if (strlen((string) $password) < 12) {
         $this->error('Use at least 12 characters.');
 
         return 1;
     }
-    $user = User::updateOrCreate(['email' => strtolower($email)], ['name' => $name, 'password' => Hash::make($password)]);
-    AuditEntry::record('admin_saved', "admin {$user->email}");
+    $user = User::updateOrCreate(['email' => strtolower($email)], ['name' => $name, 'password' => Hash::make($password), 'role' => $role]);
+    AuditEntry::record('admin_saved', "admin {$user->email}", ['role' => $role]);
     $this->info("Admin {$user->email} can sign in at /admin.");
 })->purpose('Add an admin for the DMZ admin pages');
 
-Artisan::command('dmz:admin:invite {email} {name}', function (string $email, string $name) {
+Artisan::command('dmz:admin:invite {email} {name} {--role=}', function (string $email, string $name) {
+    // --role=auditor: a read-only admin (auditors, regulators): every page and report, no changes.
+    // Without --role a new admin is a manager and a re-invited one keeps their role.
+    $role = $this->option('role');
+    if ($role !== null && ! in_array($role, User::ROLES, true)) {
+        $this->error('Role is manager or auditor.');
+
+        return 1;
+    }
     // Nobody types a password for someone else: the admin chooses it from a one-use link (7 days).
     // The DMZ sends no email, so the link is printed for the operator to pass on privately.
     $email = strtolower(trim($email));
@@ -81,12 +95,13 @@ Artisan::command('dmz:admin:invite {email} {name}', function (string $email, str
     }
     $user = User::firstOrNew(['email' => $email]);
     $user->name = $name;
+    $user->role = $role ?? ($user->role ?: 'manager');
     if (! $user->exists) {
         $user->password = Hash::make(Str::password(40)); // never told to anyone
     }
     $user->save();
     $token = Password::broker()->createToken($user);
-    AuditEntry::record('admin_invited', "admin {$user->email}");
+    AuditEntry::record('admin_invited', "admin {$user->email}", ['role' => $user->role]);
     $this->line(rtrim((string) config('app.url'), '/').'/admin/set-password/'.$token.'?email='.urlencode($user->email));
 })->purpose('Add an admin (or re-invite one) and print a one-use set-password link, good for 7 days');
 

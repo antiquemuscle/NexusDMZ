@@ -2,6 +2,9 @@
 
 use App\Http\Controllers\Admin\AuditController;
 use App\Http\Controllers\Admin\ConsoleController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\OversightController;
+use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\PeopleController;
@@ -20,8 +23,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::post('/set-password/{token}', [PasswordController::class, 'set'])->middleware('throttle:10,1');
 
     // auth.session: a password change ends the admin's other sign-ins.
-    Route::middleware(['auth', 'auth.session'])->group(function () {
-        Route::redirect('/', '/admin/schools');
+    // read.only.auditor: an auditor admin can look at everything and change nothing.
+    Route::middleware(['auth', 'auth.session', 'read.only.auditor'])->group(function () {
+        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/reports', [ReportController::class, 'index'])->name('reports');
+        Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
+        Route::get('/exports', [ReportController::class, 'exports'])->name('exports');
+        Route::get('/oversight', [OversightController::class, 'index'])->name('oversight');
         Route::get('/schools', [SchoolController::class, 'index'])->name('schools');
         Route::post('/schools', [SchoolController::class, 'store']);
         Route::get('/schools/{school}', [SchoolController::class, 'show'])->name('schools.show');
@@ -41,6 +49,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);
         Route::get('/audit', [AuditController::class, 'index'])->name('audit');
         Route::get('/password', [PasswordController::class, 'showChange'])->name('password');
-        Route::post('/password', [PasswordController::class, 'change'])->middleware('throttle:10,1');
+        Route::post('/password', [PasswordController::class, 'change'])->middleware('throttle:10,1')->name('password.change');
     });
 });

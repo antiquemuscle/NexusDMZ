@@ -36,7 +36,7 @@
           @if ($k->revoked_at)
             <span class="pill bad">revoked {{ $k->revoked_at->toFormattedDateString() }}</span>
           @else
-            <form method="post" action="/admin/schools/{{ $school->id }}/keys/{{ $k->id }}/revoke" onsubmit="return confirm('Revoke {{ $k->key_id }}? Requests signed with it will be refused.')">@csrf<button class="danger">Revoke</button></form>
+            @unless ($ro)<form method="post" action="/admin/schools/{{ $school->id }}/keys/{{ $k->id }}/revoke" onsubmit="return confirm('Revoke {{ $k->key_id }}? Requests signed with it will be refused.')">@csrf<button class="danger">Revoke</button></form>@endunless
           @endif
         </td>
       </tr>
@@ -44,21 +44,21 @@
       <tr><td colspan="5" class="muted">No keys yet.</td></tr>
     @endforelse
   </table>
-  <form method="post" action="/admin/schools/{{ $school->id }}/keys" class="row" style="margin-top:12px">@csrf
+  @unless ($ro)<form method="post" action="/admin/schools/{{ $school->id }}/keys" class="row" style="margin-top:12px">@csrf
     <label>Label (optional)<input name="label" placeholder="e.g. server4 production"></label>
     <button>Issue a key</button>
-  </form>
+  </form>@endunless
 </div>
 
 <h2>Status</h2>
 <div class="card">
-  <form method="post" action="/admin/schools/{{ $school->id }}/status">@csrf
+  @unless ($ro)<form method="post" action="/admin/schools/{{ $school->id }}/status">@csrf
     @if ($school->status === 'active')
       <input type="hidden" name="status" value="suspended"><button class="ghost">Suspend (refuse its requests)</button>
     @else
       <input type="hidden" name="status" value="active"><button>Allow it to send again</button>
     @endif
-  </form>
+  </form>@endunless
 </div>
 
 <h2>Latest events</h2>

@@ -14,6 +14,8 @@ class Event extends Model
 
     protected function casts(): array
     {
-        return ['payload' => 'array'];
+        return ['payload' => 'array', 'occurred_at' => 'datetime', 'projected_at' => 'datetime'];
     }
+
+    public function school(): BelongsTo { return $this->belongsTo(School::class); }
 }

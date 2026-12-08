@@ -23,6 +23,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Console reads: 600 a minute per console (docs/api/console.md), answered 429 with Retry-After.
+        // $ro on every admin page: hide the forms an auditor (read-only) can't use.
+        \Illuminate\Support\Facades\View::composer('admin.*', fn ($view) => $view->with('ro', (bool) auth()->user()?->isAuditor()));
         RateLimiter::for('console', fn (Request $request) => Limit::perMinute(600)->by('console:'.($request->attributes->get('dmz_console')?->id ?? $request->ip())));
     }
 }
