@@ -67,6 +67,7 @@
     <div class="navsep"></div>
     <a href="{{ route('admin.schools') }}" class="{{ request()->routeIs('admin.schools*') ? 'on' : '' }}">Schools</a>
     <a href="{{ route('admin.consoles') }}" class="{{ request()->routeIs('admin.consoles*') ? 'on' : '' }}">Consoles</a>
+    <a href="{{ route('admin.satellites') }}" class="{{ request()->routeIs('admin.satellites') ? 'on' : '' }}">Satellites</a>
     <a href="{{ route('admin.people') }}" class="{{ request()->routeIs('admin.people*') ? 'on' : '' }}">Students</a>
     <a href="{{ route('admin.audit') }}" class="{{ request()->routeIs('admin.audit') ? 'on' : '' }}">Audit log</a>
     <a href="{{ route('admin.password') }}" class="{{ request()->routeIs('admin.password') ? 'on' : '' }}">My password</a>

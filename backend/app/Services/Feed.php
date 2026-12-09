@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The feed consoles read "since my last position" (intent/32 decision 28;
  * docs/api/console.md). A row is written when an event is placed in the
- * tables, when a registration changes a student, and when a student is
- * purged.
+ * tables, when a registration changes a student or adds a login, and when
+ * a student is purged.
  *
  * Positions are handed out one writer at a time (a transaction-level
  * advisory lock held until commit), so position N is always committed
@@ -25,9 +25,9 @@ class Feed
 {
     private const LOCK = 732101; // any constant; one lock for the whole feed
 
-    public function append(?int $schoolId, string $type, ?string $dmzId, ?string $companyId, array $data, mixed $occurredAt): FeedItem
+    public function append(?int $schoolId, string $type, ?string $dmzId, ?string $companyId, array $data, mixed $occurredAt, ?int $eventId = null): FeedItem
     {
-        return DB::transaction(function () use ($schoolId, $type, $dmzId, $companyId, $data, $occurredAt) {
+        return DB::transaction(function () use ($schoolId, $type, $dmzId, $companyId, $data, $occurredAt, $eventId) {
             DB::statement('SELECT pg_advisory_xact_lock(?)', [self::LOCK]);
 
             return FeedItem::create([
@@ -37,6 +37,7 @@ class Feed
                 'company_id' => $companyId,
                 'data' => $data,
                 'occurred_at' => $occurredAt,
+                'event_id' => $eventId, // the Sun pushes the original event on to satellites
                 'created_at' => now(),
             ]);
         });
@@ -62,7 +63,7 @@ class Feed
             }
         }
 
-        return $this->append($event->school_id, $event->type, $p['dmz_student_id'] ?? null, $company, $data, $event->occurred_at);
+        return $this->append($event->school_id, $event->type, $p['dmz_student_id'] ?? null, $company, $data, $event->occurred_at, $event->id);
     }
 
     /** A student's names or contacts, as registered (new, or changed). */

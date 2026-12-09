@@ -46,6 +46,7 @@ class AdminPagesTest extends IntakeTestCase
         $this->post("/admin/consoles/{$console->id}/keys", ['label' => 'production'])->assertSessionHas('new_key');
         $this->get("/admin/consoles/{$console->id}")->assertOk()->assertSee('Test School')->assertSee('production');
         $this->get('/admin/consoles')->assertOk()->assertSee('LEXaiNOVA');
+        $this->get('/admin/satellites')->assertOk()->assertSee('this DMZ is not a Sun');
         $this->get('/admin/audit')->assertOk()->assertSee('console_scope_added')->assertSee('console_key_issued');
     }
     public function test_an_invited_admin_sets_their_own_password_and_can_change_it(): void

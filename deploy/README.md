@@ -33,6 +33,37 @@ The server's `.env` (POSTGRES_PASSWORD, DMZ_HTTP_PORT) and `backend/.env`
 (APP_KEY, DB_PASSWORD and the rest) are made once on the server and never
 copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 
+## Several DMZs on one server (a Sun and its satellites)
+
+From 2026-12-09 aisa runs four: the Sun and three satellites, each its own
+folder, compose project, database and nginx port.
+
+| Site | Folder | `DMZ_PROJECT` | `DMZ_HTTP_PORT` | Role |
+|---|---|---|---|---|
+| nexusdmz.lexainova.com | /var/www/nexusdmz.lexainova.com | (unset = nexusdmz) | 8090 | Sun: the schools send here |
+| testdmz.lexainova.com | /var/www/testdmz.lexainova.com | testdmz | 8091 | satellite |
+| lonestardmz.lexainova.com | /var/www/lonestardmz.lexainova.com | lonestardmz | 8092 | satellite |
+| genericdmz.lexainova.com | /var/www/genericdmz.lexainova.com | genericdmz | 8093 | satellite |
+
+`DMZ_PROJECT` in a site's `.env` names its compose project and its backup
+folder (`/var/backups/<project>`), so the stacks never touch each other.
+Each has its own nginx site (a copy of `host-nginx.conf` with the name and
+port changed) and its own Let's Encrypt certificate. Deploy each with
+`push.sh` to its own folder.
+
+Connecting a satellite to the Sun (`docs/api/sun.md` has the push format):
+
+```
+# on the satellite: a key for the Sun (shown once)
+deploy/compose exec dmz_php php artisan dmz:sun:key:issue --label=sun
+# on the Sun: the satellite, with that key; secret on standard input
+echo "<secret>" | deploy/compose exec -T dmz_php php artisan dmz:satellite:add testdmz https://testdmz.lexainova.com <key_id>
+deploy/compose exec dmz_php php artisan dmz:satellite:list
+```
+
+The Sun's scheduler pushes every minute; Admin → Satellites shows how far
+each has got and the last error.
+
 ## Admins
 
 Each admin chooses their own password; nobody types one for someone else.

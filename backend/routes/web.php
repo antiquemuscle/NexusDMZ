@@ -44,6 +44,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/consoles/{console}/keys/{key}/revoke', [ConsoleController::class, 'revokeKey']);
         Route::post('/consoles/{console}/scopes', [ConsoleController::class, 'addScope']);
         Route::post('/consoles/{console}/scopes/{scope}/remove', [ConsoleController::class, 'removeScope']);
+        Route::get('/satellites', [\App\Http\Controllers\Admin\SatelliteController::class, 'index'])->name('satellites');
         Route::get('/people', [PeopleController::class, 'index'])->name('people');
         Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);

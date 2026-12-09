@@ -4,11 +4,13 @@ use App\Http\Controllers\Intake\BankController;
 use App\Http\Controllers\Intake\CompanyController;
 use App\Http\Controllers\Intake\EventController;
 use App\Http\Controllers\Intake\StudentController;
+use App\Http\Controllers\Intake\SunController;
 use App\Http\Controllers\Console\AccessController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Middleware\VerifyConsoleSignature;
 use App\Http\Middleware\VerifySchoolSignature;
+use App\Http\Middleware\VerifySunSignature;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -42,4 +44,13 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
     Route::get('/access', [AccessController::class, 'index']);
     Route::put('/access/{user}', [AccessController::class, 'update']);
     Route::delete('/access/{user}', [AccessController::class, 'destroy']);
+});
+
+/*
+ * A satellite DMZ receiving from its Sun (intent/32 decisions 39-51): the
+ * Sun pushes, signed with the key this satellite issued (dmz:sun:key:issue).
+ */
+Route::prefix('sun')->middleware(VerifySunSignature::class)->group(function () {
+    Route::get('/ping', fn () => response()->json(['ok' => true, 'role' => 'satellite']));
+    Route::post('/batch', [SunController::class, 'batch']);
 });

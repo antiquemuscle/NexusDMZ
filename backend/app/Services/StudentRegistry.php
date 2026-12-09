@@ -59,7 +59,6 @@ class StudentRegistry
 
             $person = $this->find($first, $last, $email, $phones);
             $match = $person ? 'known' : 'new';
-            $before = $person ? Feed::studentData($person) : null;
             $person ??= Person::create([
                 'dmz_id' => 'dmz_'.strtolower((string) Str::ulid()),
                 'first_name' => trim($input['first_name']),
@@ -68,9 +67,6 @@ class StudentRegistry
                 'last_key' => $last,
             ]);
             $this->addContacts($person, $email, $phones);
-            if (Feed::studentData($person) !== $before) {
-                $this->feed->student($person, $school->id);
-            }
 
             // Known, through another login (here or in another school): a possible duplicate.
             $duplicate = $match === 'known';
@@ -81,6 +77,9 @@ class StudentRegistry
                 'match' => $match,
                 'possible_duplicate_at' => $duplicate ? now() : null,
             ]);
+            // Always on a new login (even when nothing about the person changed):
+            // consoles and satellites learn the student is at this school.
+            $this->feed->student($person, $school->id);
 
             return ['dmz_student_id' => $person->dmz_id, 'match' => $match, 'possible_duplicate' => $duplicate];
         });

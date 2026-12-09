@@ -1,6 +1,8 @@
 #!/bin/bash
-# docker compose for this server's NexusDMZ: the production file and the
-# stack's .env (POSTGRES_PASSWORD, DMZ_HTTP_PORT). Run from anywhere.
+# docker compose for this site's NexusDMZ: the production file and the
+# stack's .env (POSTGRES_PASSWORD, DMZ_HTTP_PORT, and DMZ_PROJECT when one
+# server runs several DMZs: a Sun and its satellites). Run from anywhere.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-exec docker compose -p nexusdmz --env-file "$ROOT/.env" -f "$ROOT/deploy/docker-compose.prod.yml" "$@"
+PROJECT="$(grep -E '^DMZ_PROJECT=' "$ROOT/.env" 2>/dev/null | cut -d= -f2 || true)"
+exec docker compose -p "${PROJECT:-nexusdmz}" --env-file "$ROOT/.env" -f "$ROOT/deploy/docker-compose.prod.yml" "$@"

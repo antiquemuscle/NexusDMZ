@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Crypt;
+
+/** On a Sun DMZ: a satellite it pushes to (App\Services\Relay\SunPush). */
+class Satellite extends Model
+{
+    protected $guarded = ['id'];
+
+    protected $hidden = ['secret'];
+
+    protected $attributes = ['feed_cursor' => 0, 'question_cursor' => 0, 'status' => 'active'];
+
+    protected function casts(): array
+    {
+        return ['school_uids' => 'array', 'last_push_at' => 'datetime', 'last_ok_at' => 'datetime'];
+    }
+
+    public function secretValue(): string
+    {
+        return Crypt::decryptString($this->secret);
+    }
+
+    /** The school ids this satellite receives, or null for every school. @return list<int>|null */
+    public function schoolIds(): ?array
+    {
+        return $this->school_uids === null ? null : School::whereIn('uid', $this->school_uids)->pluck('id')->all();
+    }
+}

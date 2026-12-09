@@ -18,6 +18,11 @@ use App\Services\Keys;
 use App\Services\Purge;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Schedule;
+use App\Models\Satellite;
+use App\Models\SunKey;
+use App\Services\Relay\SunPush;
 
 /*
  * Setup commands (round 1): what the admin pages do, for scripts and for
@@ -176,3 +181,83 @@ Artisan::command('dmz:feed:backfill', function (Feed $feed) {
     });
     $this->info("Feed filled: {$students} students, {$events} events.");
 })->purpose('Fill the console feed from data received before it existed');
+
+/*
+ * The planetary model, first slice (intent/32 decisions 39-51). On a
+ * satellite: issue the key its Sun signs with. On the Sun: add the
+ * satellite with that key; the scheduler pushes every minute.
+ */
+Artisan::command('dmz:sun:key:issue {--label=}', function () {
+    $secret = Str::random(48);
+    $key = SunKey::create(['key_id' => 'sun_'.strtolower(Str::random(24)), 'secret' => Crypt::encryptString($secret), 'label' => $this->option('label')]);
+    AuditEntry::record('sun_key_issued', 'sun', ['key_id' => $key->key_id, 'label' => $key->label]);
+    $this->line("key_id: {$key->key_id}");
+    $this->line("secret: {$secret}");
+    $this->comment('Shown once. Give both to the Sun: dmz:satellite:add <name> <this DMZ\'s URL> <key_id> (secret on standard input).');
+})->purpose('On a satellite: issue the key its Sun DMZ signs pushes with');
+
+Artisan::command('dmz:sun:key:revoke {key_id}', function (string $keyId) {
+    SunKey::where('key_id', $keyId)->whereNull('revoked_at')->firstOrFail()->update(['revoked_at' => now()]);
+    AuditEntry::record('sun_key_revoked', 'sun', ['key_id' => $keyId]);
+    $this->info('Revoked.');
+})->purpose('On a satellite: revoke a Sun key');
+
+Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school ID (uid) it receives; none = every school}', function (string $name, string $url, string $keyId) {
+    $secret = stream_isatty(STDIN) ? (string) $this->secret('Secret the satellite issued') : trim((string) stream_get_contents(STDIN));
+    if (strlen($secret) < 32) {
+        $this->error('No secret given (type it, or send it on standard input).');
+
+        return 1;
+    }
+    $schools = $this->option('school') ?: null;
+    $satellite = Satellite::updateOrCreate(['name' => $name], ['url' => rtrim($url, '/'), 'key_id' => $keyId, 'secret' => Crypt::encryptString($secret), 'school_uids' => $schools]);
+    AuditEntry::record('satellite_added', "satellite {$name}", ['url' => $satellite->url, 'key_id' => $keyId, 'schools' => $schools ?? 'every school']);
+    $this->info("Satellite {$name} saved. It receives ".($schools ? implode(', ', $schools) : 'every school').'.');
+})->purpose('On the Sun: add (or update) a satellite DMZ to push to');
+
+Artisan::command('dmz:satellite:schools {name} {--school=*} {--all : every school}', function (string $name) {
+    $satellite = Satellite::where('name', $name)->firstOrFail();
+    $schools = $this->option('all') ? null : ($this->option('school') ?: null);
+    if (! $this->option('all') && $schools === null) {
+        $this->error('Give --school=<uid> (one or more) or --all.');
+
+        return 1;
+    }
+    $satellite->update(['school_uids' => $schools]);
+    AuditEntry::record('satellite_schools', "satellite {$name}", ['schools' => $schools ?? 'every school']);
+    $this->info('Saved. Data already sent stays on the satellite; schools added now are sent from here on.');
+})->purpose('On the Sun: which schools a satellite receives');
+
+Artisan::command('dmz:satellite:status {name} {status : active or paused}', function (string $name, string $status) {
+    abort_unless(in_array($status, ['active', 'paused'], true), 1, 'active or paused');
+    Satellite::where('name', $name)->firstOrFail()->update(['status' => $status]);
+    AuditEntry::record('satellite_status', "satellite {$name}", ['status' => $status]);
+    $this->info("{$name}: {$status}.");
+})->purpose('On the Sun: pause or resume pushing to a satellite');
+
+Artisan::command('dmz:satellite:push {name? : one satellite; none = every active one}', function (SunPush $push, ?string $name = null) {
+    $satellites = Satellite::when($name, fn ($q) => $q->where('name', $name), fn ($q) => $q->where('status', 'active'))->orderBy('id')->get();
+    $failed = 0;
+    foreach ($satellites as $s) {
+        $r = $push->push($s);
+        if ($r['error']) {
+            $failed++;
+            $this->error("{$s->name}: {$r['error']}");
+        } elseif ($name || $r['sent'] > 0) {
+            $this->info("{$s->name}: {$r['sent']} sent.");
+        }
+    }
+
+    return $failed ? 1 : 0;
+})->purpose('On the Sun: push what is new to the satellites (the scheduler runs this every minute)');
+
+Artisan::command('dmz:satellite:list', function (SunPush $push) {
+    $rows = Satellite::orderBy('id')->get()->map(function (Satellite $s) use ($push) {
+        $b = $push->backlog($s);
+
+        return [$s->name, $s->url, $s->status, $s->school_uids ? implode(' ', $s->school_uids) : 'every school', "{$b['feed']} / {$b['questions']}", $s->last_ok_at?->toDateTimeString() ?? '-', $s->last_error ? mb_substr($s->last_error, 0, 60) : ''];
+    });
+    $this->table(['Name', 'URL', 'Status', 'Schools', 'To send (feed / questions)', 'Last good push', 'Last error'], $rows);
+})->purpose('On the Sun: the satellites and how far each has got');
+
+Schedule::command('dmz:satellite:push')->everyMinute()->withoutOverlapping();

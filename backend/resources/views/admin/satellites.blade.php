@@ -1,0 +1,45 @@
+@extends('admin.layout')
+@section('title', 'Sun and satellites')
+@section('content')
+<h1>Sun and satellites</h1>
+<p class="muted">A Sun DMZ takes the schools' data and pushes it on to its satellites every minute. Consoles connect to satellites, never to the Sun. Satellites never call the Sun.</p>
+
+<h2>Satellites this DMZ pushes to</h2>
+<div class="card">
+  <table>
+    <tr><th>Satellite</th><th>Status</th><th>Schools</th><th>Still to send</th><th>Last good push</th><th>Last error</th></tr>
+    @forelse ($satellites as $row)
+      @php($s = $row['satellite'])
+      <tr>
+        <td>{{ $s->name }}<br><span class="muted">{{ $s->url }}</span></td>
+        <td><span class="pill {{ $s->status === 'active' && ! $s->last_error ? 'ok' : 'bad' }}">{{ $s->last_error ? 'failing' : $s->status }}</span></td>
+        <td>{{ $row['schools'] }}</td>
+        <td>{{ $row['backlog']['feed'] }} records, {{ $row['backlog']['questions'] }} question versions</td>
+        <td class="muted">{{ $s->last_ok_at?->diffForHumans() ?? 'never' }}</td>
+        <td class="muted">{{ $s->last_error ? \Illuminate\Support\Str::limit($s->last_error, 120) : '' }}</td>
+      </tr>
+    @empty
+      <tr><td colspan="6" class="muted">None: this DMZ is not a Sun.</td></tr>
+    @endforelse
+  </table>
+</div>
+
+<h2>Receiving from a Sun</h2>
+<div class="card">
+  <p>{{ $fromSun }} {{ $fromSun === 1 ? 'school arrives' : 'schools arrive' }} from a Sun.</p>
+  <table>
+    <tr><th>Sun key</th><th>Label</th><th>Status</th><th>Last used</th></tr>
+    @forelse ($sunKeys as $k)
+      <tr>
+        <td><code>{{ $k->key_id }}</code></td>
+        <td>{{ $k->label }}</td>
+        <td><span class="pill {{ $k->revoked_at ? 'bad' : 'ok' }}">{{ $k->revoked_at ? 'revoked' : 'live' }}</span></td>
+        <td class="muted">{{ $k->last_used_at?->diffForHumans() ?? 'never' }}</td>
+      </tr>
+    @empty
+      <tr><td colspan="4" class="muted">No Sun key: this DMZ is not a satellite.</td></tr>
+    @endforelse
+  </table>
+</div>
+<p class="muted">Changes are made on the server: <code>dmz:sun:key:issue</code> on a satellite, then <code>dmz:satellite:add</code>, <code>dmz:satellite:schools</code>, <code>dmz:satellite:status</code> and <code>dmz:satellite:list</code> on the Sun.</p>
+@endsection
