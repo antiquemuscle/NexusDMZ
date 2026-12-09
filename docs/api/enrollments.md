@@ -5,7 +5,7 @@ team builds it in stages (`docs/dmz-round3-build-plan-2026-12.md` in
 NexusLMS): stage 2 makes the endpoints answer (receipt and checks), stages
 3–5 make results come back. Build against this document; test on
 `https://testdmz.lexainova.com` first. Decisions behind it: NexusLMS
-`intent/32` decisions 52–75.
+`intent/32` decisions 52–80.
 
 **For:** the student onboarding site (`ai-securityacademy.com/student-onboarding/`)
 and any other enrollment platform. The WooCommerce plugin uses the same API.
@@ -78,7 +78,8 @@ All bodies are JSON (`Content-Type: application/json`,
       ]
     }
   ],
-  "companies": [ { "company_id": "LONESTAR", "name": "Lone Star Security" } ]
+  "companies": [ { "company_id": "LONESTAR", "name": "Lone Star Security" },
+                 { "company_id": "INDEPENDENT", "name": "Independent student" } ]
 }
 ```
 
@@ -88,6 +89,8 @@ All bodies are JSON (`Content-Type: application/json`,
   publishes a course or edits its student fields.
 - `school_id` is permanent (26 characters). Names can change; never key
   anything on a name.
+- **`INDEPENDENT`** is always in `companies`: a student with no sponsoring
+  company. It is reserved; no real company can use that ID.
 
 ## 5. Sending an enrollment
 
@@ -173,7 +176,9 @@ For the schools in the student's authorization (the EAN's courses):
   `group_seats` (`quantity`; seats for the company's group at that school;
   `email` is the group manager's).
 - `company_id`: from the catalog's `companies`. It puts the student in that
-  company's group at the school; leave it out for an independent student.
+  company's group at the school. For a student with no company send
+  `INDEPENDENT` (no company group); a line without `company_id` is treated
+  as `INDEPENDENT`.
 - `profile` holds only the keys that school's `fields` lists; send each
   school's line the values for its own fields (the merged form fills them).
 - **Values fill blanks only.** For a student the schools already know,
@@ -189,6 +194,7 @@ For the schools in the student's authorization (the EAN's courses):
   "receipt": "enr_01m9c8k2...",
   "idempotency_key": "LNS-2026-8K4M-9X2P",
   "status": "received",
+  "check_again_after": 60,
   "lines": [
     { "index": 0, "status": "accepted" },
     { "index": 1, "status": "accepted" }
@@ -210,6 +216,7 @@ For the schools in the student's authorization (the EAN's courses):
 {
   "receipt": "enr_01m9c8k2...",
   "status": "completed",
+  "check_again_after": null,
   "received_at": "2026-12-09T15:02:10Z",
   "collected_at": "2026-12-09T15:02:41Z",
   "completed_at": "2026-12-09T15:03:30Z",
@@ -238,9 +245,13 @@ For the schools in the student's authorization (the EAN's courses):
 **Line status:** `accepted` (waiting), `enrolled`, `seats_added`,
 `extended`, `refused` (with `code` and `message`).
 
-**How to wait:** ask every 20–30 seconds. The result usually arrives in
-about **2 minutes**, at most 3–4. Show the student "Setting up your
-courses…". If nothing has come back after 10 minutes, tell the student
+**How to wait:** the receipt and every lookup carry **`check_again_after`**
+(seconds): wait that long before asking again (`null` once the order is
+finished). Don't hard-code an interval. The cycles between satellites, the
+Sun and NexusLMS are configurable, and `check_again_after` follows the
+current settings. With the default one-minute cycles the result usually
+arrives in about **2 minutes**, at most 3–4. Show the student "Setting up
+your courses…". If nothing has come back after 10 minutes, tell the student
 they will receive an email from each school, and keep checking in the
 background. Each school emails the student its own set-password link (one
 login per school, the same email address).
@@ -269,7 +280,7 @@ login per school, the same email address).
 
 Line `refused` codes: `unknown_school`, `school_not_allowed`,
 `unknown_course`, `course_not_published`, `missing_field` (`key`),
-`invalid_value` (`key`, reason), `unknown_company`, and from the school
+`invalid_value` (`key`, reason), `unknown_company` (`INDEPENDENT` is never unknown), and from the school
 itself `school_refused` (with its message).
 
 ## 9. Example (Python)
@@ -289,11 +300,13 @@ def call(method, path, body=None):
 
 catalog = call("GET", "/v1/enroll/catalog")
 receipt = call("POST", "/v1/enroll/orders", order)      # order built as in 5.2
-for _ in range(40):                                     # up to about 20 minutes
+wait = receipt["check_again_after"] or 30
+for _ in range(40):
+    time.sleep(wait)
     result = call("GET", f"/v1/enroll/orders/{order['idempotency_key']}")
     if result["status"] in ("completed", "partial", "refused"):
         break
-    time.sleep(30)
+    wait = result["check_again_after"] or 30
 ```
 
 ## 10. Checklist for the onboarding site
@@ -305,7 +318,23 @@ for _ in range(40):                                     # up to about 20 minutes
 - [ ] One request per EAN; EAN as `idempotency_key`; safe retries.
 - [ ] Result looked up until `completed`, `partial` or `refused`; refused
       lines shown with their message.
+- [ ] Waits `check_again_after` seconds between lookups (no fixed interval).
+- [ ] `company_id` on every line; `INDEPENDENT` for a student with no company.
+- [ ] Test values only (section 11) until real enrollments start.
 - [ ] Tested on `testdmz.lexainova.com` before any client satellite.
+
+## 11. Test data
+
+Until real students are enrolled through the cluster, send **test values
+only**:
+
+- SSNs with an area number of **900–999** (for example `900-12-3456`);
+  these are never issued, so a test SSN can never be a real person's;
+- names and emails that are plainly tests (for example last name
+  `Testcase`, emails at a test domain);
+- driver's licence and other ID numbers starting `TEST`.
+
+Use AeA Federal (a test school) for test enrollments.
 
 ---
 
@@ -427,3 +456,28 @@ the changes to make in v1.1, by v1.0 section.
 **Document control**
 28. Version `v1.1`; reconciled against round 3 (decisions 52–75) and this
     guide.
+
+### After v1.1 (for v1.2)
+
+v1.1 (2026-12-09, "Round 3 Reconciled Baseline") makes all 28 changes
+above. From its review and NexusLMS `intent/32` decisions 76–80:
+
+29. **Independent students** (decision 76): `company_id` is always set;
+    `INDEPENDENT` (listed in every catalog's `companies`) means no
+    sponsoring company. `ean_authorizations.company_id NOT NULL` is then
+    correct as written; store `INDEPENDENT` for a student with no company.
+30. **Decision 3 wording:** the catalog lists **field definitions** (the
+    SSN field included, marked `sensitive`), never anyone's values. Replace
+    "incl. full encrypted SSN".
+31. **Polling** (decisions 77–78): replace "every 20–30 seconds" with
+    "wait `check_again_after` seconds from the receipt and each lookup";
+    "about 2 minutes" becomes "about 2 minutes with the default one-minute
+    cycles; the cycles are configurable".
+32. **Test data** (decision 80): add the test-value rule of section 11.
+33. **Section 6 and the caution box** (decision 79): building and testing go
+    ahead now; hardening and company filtering are scheduled when needed.
+    Keep them listed, but not as a gate on building or testing.
+34. **Release forms and Harkins:** where REL-001..004 are signed (at
+    onboarding or at the range) and Harkins' practical courses are open in
+    the range training proposal (`docs/rangeschool/` in NexusLMS); decision
+    5's note stays until that is settled.

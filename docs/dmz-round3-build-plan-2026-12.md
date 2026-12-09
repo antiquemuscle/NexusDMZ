@@ -37,7 +37,7 @@ classroom flow and the console read API are unchanged.
 
 ## 2. Timing
 
-With one-minute cycles (decision 58 and the default for 12):
+With the default one-minute cycles. **Each cycle is configurable** (decision 77): the Sun's push to each satellite, and each school's cycle with the Sun. The satellite's receipt and lookups tell the platform when to ask again (`check_again_after`, decision 78), worked out from the current settings:
 
 | Step | Typical | At most |
 |---|---|---|
@@ -68,6 +68,10 @@ before the next. Nothing goes to server4.
 - **Company by ID.** A line may carry `company_id` (the DMZ company list,
   decision 34); the group gets that company ID. Groups created from a name
   alone keep working as today.
+- **Independent students** (decision 76). `INDEPENDENT` is a reserved
+  company ID meaning no sponsoring company: a line with it (or with no
+  company) puts the student in no company group. NexusLMS refuses it as a
+  group's company ID.
 - **School manager source.** The order path records where an enrollment
   came from (`store`, `dmz`) so the audit trail and reports can say so.
 
@@ -77,7 +81,8 @@ before the next. Nothing goes to server4.
   courses and packages (ID, title, state course number), the school's
   **profile field definitions** (key, label, type, options, required,
   format, sensitive, acknowledgement, certificate part), and its groups
-  with company IDs. Sent on change and once a day.
+  with company IDs. Sent on change and once a day. Every catalog the
+  satellites serve lists `INDEPENDENT` among its companies.
 - The Sun stores it and pushes it to the satellites (new push item
   `catalog`, filtered like everything else by the satellite's schools).
 - Satellites keep the latest catalog per school.
@@ -102,6 +107,8 @@ before the next. Nothing goes to server4.
   deleted (decision 64).
 - Repeating an idempotency key returns the same receipt; reusing it with a
   different body is refused.
+- The receipt and every lookup carry `check_again_after` (seconds), from
+  the configured cycles.
 
 ### Stage 3: satellite → Sun (the push answer carries enrollments)
 
@@ -177,6 +184,10 @@ before the next. Nothing goes to server4.
 
 ### Stage 9: before any client goes live
 
+Scheduled when needed, not a gate on building or testing the earlier
+stages (decision 79). Until real enrollments flow, the cluster carries test
+values only (decision 80).
+
 - **Company filtering on the push** (from the onboarding spec v1.0 review):
   a satellite can be limited to companies as well as schools, so a client's
   satellite never holds other companies' or retail students.
@@ -195,11 +206,11 @@ before the next. Nothing goes to server4.
 
 ## 5. Still open
 
-- Push and polling intervals: one minute assumed (round 3 question 12).
 - DaVinci levels for reports and profile data (decision 48), replacing the
   per-user report flag.
 - Documents to the Sun (stage 6, later part) and certificates.
 - The onboarding spec (AEA-SPEC-ONBOARD-001 v1.0) needs updating: the
   onboarding site calls a **satellite**, not NexusLMS (supersedes its
   Pattern A). The v1.0 → v1.1 change list (28 items, by section) is the
-  appendix of the onboarding guide.
+  appendix of the onboarding guide. v1.1 made them; the corrections for v1.2
+(items 29–34) follow them there.
