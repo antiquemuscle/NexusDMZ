@@ -47,12 +47,14 @@ Artisan::command('dmz:key:issue {uid} {--label=}', function (string $uid, Keys $
     $this->line('  secret: '.$issued['secret']);
 })->purpose('Issue a school key (the secret is shown once)');
 
-Artisan::command('dmz:key:revoke {key_id}', function (string $keyId, Keys $keys) {
+Artisan::command('dmz:key:revoke {key_id}', function (string $key_id, Keys $keys) {
+    $keyId = $key_id;
     $keys->revoke(SchoolKey::where('key_id', $keyId)->firstOrFail());
     $this->info("Revoked {$keyId}.");
 })->purpose('Revoke a school key');
 
-Artisan::command('dmz:company:add {company_id} {name}', function (string $companyId, string $name) {
+Artisan::command('dmz:company:add {company_id} {name}', function (string $company_id, string $name) {
+    $companyId = $company_id;
     if (! preg_match('/^[A-Za-z0-9._-]{1,64}$/', $companyId)) {
         $this->error('A company ID uses letters, digits, dots, dashes and underscores (as in NexusLMS groups).');
 
@@ -110,7 +112,8 @@ Artisan::command('dmz:admin:invite {email} {name} {--role=}', function (string $
     $this->line(rtrim((string) config('app.url'), '/').'/admin/set-password/'.$token.'?email='.urlencode($user->email));
 })->purpose('Add an admin (or re-invite one) and print a one-use set-password link, good for 7 days');
 
-Artisan::command('dmz:purge {dmz_id} {--reason=}', function (string $dmzId, Purge $purge) {
+Artisan::command('dmz:purge {dmz_id} {--reason=}', function (string $dmz_id, Purge $purge) {
+    $dmzId = $dmz_id;
     $reason = trim((string) $this->option('reason'));
     if ($reason === '') {
         $this->error('A reason is required (--reason="…"): it is kept in the audit log.');
@@ -142,7 +145,8 @@ Artisan::command('dmz:console:key:issue {console : name or id} {--label=}', func
     $this->line('  secret: '.$issued['secret']);
 })->purpose('Issue a console key (the secret is shown once)');
 
-Artisan::command('dmz:console:key:revoke {key_id}', function (string $keyId, Keys $keys) {
+Artisan::command('dmz:console:key:revoke {key_id}', function (string $key_id, Keys $keys) {
+    $keyId = $key_id;
     $keys->revokeConsole(ConsoleKey::where('key_id', $keyId)->firstOrFail());
     $this->info("Revoked {$keyId}.");
 })->purpose('Revoke a console key');
@@ -155,7 +159,8 @@ Artisan::command('dmz:console:scope {console : name or id} {--school= : a school
     $this->info("{$c->name} may now have: ".($school ? $school->name : 'every school').', '.($scope->company_id ? "company {$scope->company_id} (and independents who gave it permission)" : 'every company and independent student').($scope->see_questions ? ', with question content' : '').". Scope id {$scope->id}.");
 })->purpose('Let a console have a school and company (or all of them)');
 
-Artisan::command('dmz:console:scope:remove {scope_id}', function (int $scopeId) {
+Artisan::command('dmz:console:scope:remove {scope_id}', function (int $scope_id) {
+    $scopeId = $scope_id;
     $scope = ConsoleScope::with('school')->findOrFail($scopeId);
     $console = Console::find($scope->console_id);
     $scope->delete();
@@ -196,13 +201,15 @@ Artisan::command('dmz:sun:key:issue {--label=}', function () {
     $this->comment('Shown once. Give both to the Sun: dmz:satellite:add <name> <this DMZ\'s URL> <key_id> (secret on standard input).');
 })->purpose('On a satellite: issue the key its Sun DMZ signs pushes with');
 
-Artisan::command('dmz:sun:key:revoke {key_id}', function (string $keyId) {
+Artisan::command('dmz:sun:key:revoke {key_id}', function (string $key_id) {
+    $keyId = $key_id;
     SunKey::where('key_id', $keyId)->whereNull('revoked_at')->firstOrFail()->update(['revoked_at' => now()]);
     AuditEntry::record('sun_key_revoked', 'sun', ['key_id' => $keyId]);
     $this->info('Revoked.');
 })->purpose('On a satellite: revoke a Sun key');
 
-Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school ID (uid) it receives; none = every school}', function (string $name, string $url, string $keyId) {
+Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school ID (uid) it receives; none = every school}', function (string $name, string $url, string $key_id) {
+    $keyId = $key_id;
     $secret = stream_isatty(STDIN) ? (string) $this->secret('Secret the satellite issued') : trim((string) stream_get_contents(STDIN));
     if (strlen($secret) < 32) {
         $this->error('No secret given (type it, or send it on standard input).');
