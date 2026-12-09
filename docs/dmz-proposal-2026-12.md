@@ -67,11 +67,13 @@ it into a **planetary** system:
 - It runs **as a test on aisa** at `https://nexusdmz.lexainova.com` since
   4 December 2026 (deploy notes: `nexusdmz/deploy/README.md`).
 - **Two aisa schools send to it:** Black Forest Reserve and AeA Federal
-  (the test school). AeA's 12 course questions are in the DMZ; neither
-  school has students yet.
-- **LEXaiNOVA** is being connected by Luis, using the console guide and
-  his own DMZ admin login. Hal's governance suite (gov.lexainova.com) is
-  separate and has no DMZ connection.
+  (the test school). AeA's 59 questions are in the DMZ; neither school has
+  students yet, so there are no student records or activity.
+- **No console is set up yet,** so LEXaiNOVA is not connected. Luis and Hal
+  have DMZ admin logins (managers). How to connect a console, today and on
+  satellites: `docs/dmz-status-and-console-guide-2026-12.md`. Hal's
+  governance suite (gov.lexainova.com) is separate and has no DMZ
+  connection.
 - **server4** (2021 Training) has no DMZ connection, by decision.
 
 ### 2.2 The NexusLMS side
