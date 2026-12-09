@@ -1,0 +1,429 @@
+# NexusDMZ enrollment API: guide for student onboarding sites
+
+**Format 1. Contract written 9 December 2026; not live yet.** The NexusLMS
+team builds it in stages (`docs/dmz-round3-build-plan-2026-12.md` in
+NexusLMS): stage 2 makes the endpoints answer (receipt and checks), stages
+3–5 make results come back. Build against this document; test on
+`https://testdmz.lexainova.com` first. Decisions behind it: NexusLMS
+`intent/32` decisions 52–75.
+
+**For:** the student onboarding site (`ai-securityacademy.com/student-onboarding/`)
+and any other enrollment platform. The WooCommerce plugin uses the same API.
+
+---
+
+## 1. Where you connect
+
+- **You send enrollments to a satellite DMZ** (for example
+  `https://lonestardmz.lexainova.com`). Never to the Sun
+  (`nexusdmz.lexainova.com`), never to NexusLMS directly.
+- The satellite is a **school manager**: one connection enrolls into any of
+  the schools your key allows. Every course line says which school it is
+  for.
+- The satellite passes the enrollment to the Sun, the Sun to the school in
+  NexusLMS. NexusLMS creates the student's login (one per school), enrolls
+  them and emails them a link to set their own password. The result comes
+  back to the satellite, where you look it up (section 6).
+- **A LEXaiNOVA console never calls this API.** A console asks the
+  onboarding site to start an onboarding; the onboarding site calls this
+  API.
+
+## 2. Your key
+
+The DMZ administrator gives you, **per satellite**, privately:
+
+- the **base URL**, for example `https://lonestardmz.lexainova.com`;
+- a **platform key** (a long random token), sent on every request as
+  `Authorization: Bearer <key>`;
+- the list of **schools** the key may enroll into.
+
+Keep the key in your server's secret store or environment, never in
+browser code, the database, logs or tickets. HTTPS only. The administrator
+can also limit the key to your server's IP addresses. A lost key is revoked
+and replaced on the satellite's **Platforms** page.
+
+## 3. Endpoints
+
+| Call | Purpose |
+|---|---|
+| `GET /v1/enroll/ping` | Check the key; shows the platform name and the schools it may enroll into. |
+| `GET /v1/enroll/catalog` | The schools you may enroll into: courses, packages, companies and the student fields each school needs. |
+| `POST /v1/enroll/orders` | Send an enrollment. Answers at once with a receipt. |
+| `GET /v1/enroll/orders/{idempotency_key}` | The enrollment's status and, once back, its result. |
+
+All bodies are JSON (`Content-Type: application/json`,
+`Accept: application/json`). Times are UTC, ISO 8601 with `Z`.
+
+## 4. The catalog
+
+`GET /v1/enroll/catalog`
+
+```json
+{
+  "format_version": "1",
+  "updated_at": "2026-12-09T15:00:00Z",
+  "schools": [
+    {
+      "school_id": "01m9b3wtp7zw793vtrxhef50a5",
+      "name": "AeA Security and Training (L2/L3/L4)",
+      "courses":  [ { "id": 42, "title": "Level III Commissioned Security Officer", "state_course_id": "..." } ],
+      "packages": [ { "id": 7,  "title": "Level II + Level III", "course_ids": [41, 42] } ],
+      "fields": [
+        { "key": "birth_date", "label": "Date of birth", "type": "date", "required": true,
+          "format": null, "sensitive": false, "acknowledgement": false, "options": null, "help_text": null },
+        { "key": "ssn", "label": "Social Security number", "type": "text", "required": true,
+          "format": "ssn", "sensitive": true, "acknowledgement": false, "options": null, "help_text": "..." },
+        { "key": "ack_confirmed", "label": "I confirm the information above is true and correct.", "type": "yes_no",
+          "required": true, "format": null, "sensitive": false, "acknowledgement": true, "options": null, "help_text": "..." }
+      ]
+    }
+  ],
+  "companies": [ { "company_id": "LONESTAR", "name": "Lone Star Security" } ]
+}
+```
+
+- Only **published** courses and packages appear. Enroll by their `id`
+  within that school.
+- Cache the catalog for up to 15 minutes; it changes when a school
+  publishes a course or edits its student fields.
+- `school_id` is permanent (26 characters). Names can change; never key
+  anything on a name.
+
+## 5. Sending an enrollment
+
+### 5.1 Build the form from the catalog's fields
+
+For the schools in the student's authorization (the EAN's courses):
+
+1. Take the `fields` of every school involved and **merge them by `key`**:
+   the same key in two schools is **one** question (the schools share the
+   PSB-13 keys). A field is required if any of those schools requires it.
+2. Show each field once, in the order given.
+3. Check values before sending, using these rules (the DMZ checks them
+   again):
+
+| `type` / `format` | Send |
+|---|---|
+| `text` | a string, at most 500 characters |
+| `text`, format `ssn` | `"123-45-6789"` |
+| `text`, format `zip` | `"75034"` or `"75034-1234"` |
+| `text`, format `phone` | `"(972)555-0142"` |
+| `date` | `"YYYY-MM-DD"` |
+| `choice` | one of `options`, exactly as written |
+| `multi_choice` | an array of `options` |
+| `yes_no` | `true` or `false` |
+
+4. **Acknowledgement fields** (`acknowledgement: true`) are statements the
+   student confirms. Show the label and help text in full; send `true`
+   **only** when the student ticked it themselves. Once confirmed in
+   NexusLMS they lock; a later enrollment never asks again.
+5. **Sensitive fields** (`sensitive: true`, for example SSN and driver's
+   license): never store them in WordPress or your database, never log
+   them, never put them in a URL. Send them in the enrollment body only.
+
+### 5.2 The request
+
+`POST /v1/enroll/orders`, `Authorization: Bearer <key>`
+
+```json
+{
+  "format_version": "1",
+  "order_id": "LNS-2026-8K4M-9X2P",
+  "idempotency_key": "LNS-2026-8K4M-9X2P",
+  "source": "onboarding",
+  "purchaser": { "name": "Lone Star group manager", "email": "manager@lonestar.example" },
+  "line_items": [
+    {
+      "school_id": "01m9b3wtp7zw793vtrxhef50a5",
+      "type": "course",
+      "course_id": 42,
+      "email": "jordan.officer@example.com",
+      "first_name": "Jordan",
+      "last_name": "Officer",
+      "phone": "(972)555-0142",
+      "state": "TX",
+      "company_id": "LONESTAR",
+      "profile": {
+        "birth_date": "1991-06-15",
+        "birth_state": "TX",
+        "dl_number": "12345678",
+        "dl_state": "TX",
+        "ssn": "123-45-6789",
+        "ack_confirmed": true
+      }
+    },
+    {
+      "school_id": "01m8yewm2p9q5r05zm9qq8fx7x",
+      "type": "course",
+      "course_id": 12,
+      "email": "jordan.officer@example.com",
+      "first_name": "Jordan",
+      "last_name": "Officer",
+      "company_id": "LONESTAR",
+      "profile": { "birth_date": "1991-06-15" }
+    }
+  ]
+}
+```
+
+- **One request per authorization** (per EAN), with a line per course,
+  across schools. Use the EAN as `order_id` and `idempotency_key`.
+- `type`: `course` (`course_id` = a course ID), `curriculum` (`course_id` =
+  a package ID), `extension` (`extension_days`; `course_id` optional), or
+  `group_seats` (`quantity`; seats for the company's group at that school;
+  `email` is the group manager's).
+- `company_id`: from the catalog's `companies`. It puts the student in that
+  company's group at the school; leave it out for an independent student.
+- `profile` holds only the keys that school's `fields` lists; send each
+  school's line the values for its own fields (the merged form fills them).
+- **Values fill blanks only.** For a student the schools already know,
+  anything they entered themselves stays; differences are reported to the
+  administrators (section 7).
+
+### 5.3 The answer: a receipt
+
+`202 Accepted`
+
+```json
+{
+  "receipt": "enr_01m9c8k2...",
+  "idempotency_key": "LNS-2026-8K4M-9X2P",
+  "status": "received",
+  "lines": [
+    { "index": 0, "status": "accepted" },
+    { "index": 1, "status": "accepted" }
+  ]
+}
+```
+
+- Lines the satellite can refuse at once come back `"status": "refused"`
+  with a `code` and `message` (section 8). The other lines still go ahead.
+- **Sending the same `idempotency_key` again returns the same receipt**:
+  safe to retry after a timeout. The same key with a different body is
+  refused (`409 idempotency_conflict`).
+
+## 6. Looking up the result
+
+`GET /v1/enroll/orders/LNS-2026-8K4M-9X2P`
+
+```json
+{
+  "receipt": "enr_01m9c8k2...",
+  "status": "completed",
+  "received_at": "2026-12-09T15:02:10Z",
+  "collected_at": "2026-12-09T15:02:41Z",
+  "completed_at": "2026-12-09T15:03:30Z",
+  "lines": [
+    { "index": 0, "status": "enrolled", "login": "new", "lms_user_id": 812,
+      "enrollment_ids": [5531], "welcome_email": true,
+      "skipped_values": [] },
+    { "index": 1, "status": "enrolled", "login": "existing", "lms_user_id": 377,
+      "enrollment_ids": [5532], "welcome_email": true,
+      "skipped_values": [ { "key": "birth_date", "reason": "Already filled in; left as it was." } ] }
+  ]
+}
+```
+
+**Order status**
+
+| `status` | Meaning |
+|---|---|
+| `received` | At the satellite. |
+| `collected` | The Sun has it; sensitive values are gone from the satellite. |
+| `at_school` | Sent to the school(s) in NexusLMS. |
+| `completed` | Every line has its result. |
+| `partial` | Some lines done, some refused. |
+| `refused` | Every line refused. |
+
+**Line status:** `accepted` (waiting), `enrolled`, `seats_added`,
+`extended`, `refused` (with `code` and `message`).
+
+**How to wait:** ask every 20–30 seconds. The result usually arrives in
+about **2 minutes**, at most 3–4. Show the student "Setting up your
+courses…". If nothing has come back after 10 minutes, tell the student
+they will receive an email from each school, and keep checking in the
+background. Each school emails the student its own set-password link (one
+login per school, the same email address).
+
+## 7. What happens behind the API (for your support staff)
+
+- The Sun matches the student with those it already knows (name, email,
+  phone) so the same person has one DMZ student ID across schools.
+- **Reports** go to the LEXaiNOVA console for the right admin, and stay
+  open until resolved with a reason: a value that should never change
+  (for example date of birth) that differs from what the school holds, a
+  refused enrollment, a possible duplicate, or a value skipped because the
+  field was already filled.
+- The student manages their own details on their NexusLMS dashboard; that
+  is the authoritative copy.
+
+## 8. Errors
+
+| Answer | Meaning |
+|---|---|
+| `401 unauthenticated` | Missing or wrong key, or the key was revoked. |
+| `403 school_not_allowed` | A line names a school your key may not enroll into (line-level `refused` with this code when other lines are fine). |
+| `409 idempotency_conflict` | The key was used before with a different body. |
+| `422 invalid` | The body is malformed; `errors` lists fields. |
+| `429` | Too many requests; wait for `Retry-After`. |
+
+Line `refused` codes: `unknown_school`, `school_not_allowed`,
+`unknown_course`, `course_not_published`, `missing_field` (`key`),
+`invalid_value` (`key`, reason), `unknown_company`, and from the school
+itself `school_refused` (with its message).
+
+## 9. Example (Python)
+
+```python
+import json, os, time, urllib.request
+
+BASE = os.environ["DMZ_ENROLL_URL"]          # e.g. https://testdmz.lexainova.com
+KEY = os.environ["DMZ_ENROLL_KEY"]           # never in code or logs
+
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(BASE + path, data=data, method=method, headers={
+        "Authorization": f"Bearer {KEY}", "Content-Type": "application/json", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+catalog = call("GET", "/v1/enroll/catalog")
+receipt = call("POST", "/v1/enroll/orders", order)      # order built as in 5.2
+for _ in range(40):                                     # up to about 20 minutes
+    result = call("GET", f"/v1/enroll/orders/{order['idempotency_key']}")
+    if result["status"] in ("completed", "partial", "refused"):
+        break
+    time.sleep(30)
+```
+
+## 10. Checklist for the onboarding site
+
+- [ ] Key per satellite in the server's secret store; HTTPS only.
+- [ ] Form built from the catalog's fields, merged by key across schools.
+- [ ] Acknowledgements sent `true` only when the student ticked them.
+- [ ] No sensitive value stored, logged or put in a URL.
+- [ ] One request per EAN; EAN as `idempotency_key`; safe retries.
+- [ ] Result looked up until `completed`, `partial` or `refused`; refused
+      lines shown with their message.
+- [ ] Tested on `testdmz.lexainova.com` before any client satellite.
+
+---
+
+## Appendix: changes for AEA-SPEC-ONBOARD-001 v1.0 → v1.1
+
+v1.0 (dated 2026-12-09, "Reconciled Active Baseline") was written before
+round 3 (NexusLMS `intent/32` decisions 52–75), which sends onboarding
+enrollments through a satellite instead of to NexusLMS directly. These are
+the changes to make in v1.1, by v1.0 section.
+
+**Header**
+1. "Reconciled Against": add `intent/32` decisions 52–75 (round 3) and this
+   guide (`nexusdmz/docs/api/enrollments.md`, format 1).
+
+**Section 1.1 (boundaries)**
+2. Replace "Pattern A confirmed: the Onboarding Service calls the existing
+   NexusLMS Order API" with: **the onboarding service sends enrollments to
+   a satellite DMZ's enrollment API** (`POST /v1/enroll/orders`). The
+   satellite passes them to the Sun, the Sun to NexusLMS. NexusLMS's own
+   order API stays for stores connected directly to a school.
+3. Replace "Satellites are strictly read-only mirrors … never write student
+   data or enrollments upstream" with: **satellites take enrollments from
+   enrollment platforms** (decisions 53–54) and pass them up on the Sun's
+   push cycle; for classroom data they remain mirrors. They stay
+   **invisible to students** and send **no email**. Decisions 5, 30 and 41
+   are changed by round 3; don't cite them as preserved.
+4. Keep "EAN Ledger Lives in the Onboarding Service" (unchanged).
+5. Diagram: the onboarding service's arrows go to the **satellite**
+   (`GET /v1/enroll/catalog`, `POST /v1/enroll/orders`,
+   `GET /v1/enroll/orders/{EAN}`), not to `class.ai-securityacademy.com`;
+   add satellite → Sun → NexusLMS for enrollments, and the results coming
+   back down Sun → satellite. The WooCommerce plugin may connect to a
+   satellite too (decision 53) or, as today, directly to a school.
+
+**Section 1.2 (schools)**
+6. Keep the six-school table. Black Forest Reserve stays out of corporate
+   EAN scope, and is also kept out by the **list of schools on the
+   onboarding key** at each satellite (decision 66).
+
+**Section 2 (decisions table)**
+7. Decision 1 (ledger): unchanged.
+8. Decision 2 (API security): **a Bearer platform key per satellite** (not
+   per school), HTTPS, IP allowlist **on each satellite**; signed requests
+   later as an option (decision 67).
+9. Decision 3 (fields): NexusLMS profile fields remain the single source,
+   but onboarding reads them from the satellite's **`GET /v1/enroll/catalog`**
+   (all allowed schools in one call), not from each school's
+   `/orders/profile-fields`.
+10. Decision 4 (Black Forest Reserve): add "enforced by the key's school
+    list".
+11. Decision 5 (consents): unchanged in principle. Note that **there is no
+    way yet to send the signed PDF**: the enrollment API carries field
+    values and acknowledgements only. Until documents reach the Sun
+    (NexusLMS build plan stage 6), keep the signed PDF in the onboarding
+    service's audit store.
+12. Decision 6 (WordPress): unchanged. For corporate onboarding, sensitive
+    values are sent only in the enrollment body; the satellite holds them
+    encrypted until the Sun collects them, then deletes them (decision 64).
+
+**Section 3 (workflow)**
+13. Step 1: SKUs are validated against the satellite's catalog (published
+    courses and packages only).
+14. Step 3: fetch **one** catalog from the satellite and merge the
+    `fields` of the schools involved by `key` (unchanged idea, new source).
+15. Step 5, replace the per-school loop with: **one `POST /v1/enroll/orders`
+    per EAN**, a line per course with **`school_id`** (the 26-character
+    school ID) on every line, `order_id` and `idempotency_key` = the EAN.
+16. Step 5, replace "Partial-Failure Safety" (instant links, onboarding's
+    own 1m/5m/15m retries per school) with: the answer is a **receipt**
+    (`202`); onboarding **polls `GET /v1/enroll/orders/{EAN}`** every 20–30
+    seconds; the result usually arrives in about **2 minutes** (at most
+    3–4). The cluster delivers and retries; a timed-out POST is simply sent
+    again (same EAN = same receipt). Show "Setting up your courses…"; show
+    each school's result as it arrives; `partial` means some lines were
+    refused, with a code and message per line.
+17. Step 5: the student can no longer be unlocked instantly. Each school
+    still emails its own set-password link as soon as it enrolls them,
+    usually before the lookup shows "enrolled".
+18. Pass **`company_id`** (from the catalog's `companies`) instead of
+    `company = client_short_code`.
+
+**Section 4 (API contract)**
+19. Replace the whole section with a reference to this guide: endpoint
+    `POST https://<satellite>/v1/enroll/orders`, `Authorization: Bearer
+    <platform key>`, the request in section 5.2, the receipt in 5.3, the
+    lookup in section 6, errors in section 8.
+20. Example values: `phone` in the profile's format is `(972)555-0142`;
+    the line gains `school_id`; `company` becomes `company_id`.
+21. "Adding a course later": a new enrollment request with a **new**
+    `idempotency_key` (for example `<EAN>-2`); locked acknowledgements stay
+    locked.
+
+**Section 5 (schema)**
+22. `school_api_registry`: replace per-school `api_base_url` and
+    `bearer_key_env_ref` with a **satellite registry**: satellite name,
+    base URL, platform key env reference, allowed school IDs; keep the
+    school table for `nexus_school_id`, slug, name and
+    `corporate_ean_enabled`.
+23. `sku_to_nexus_course_map`: synced from the satellite's catalog
+    (`schools[].courses` / `packages`), keyed on `school_id` + course ID.
+24. `ean_authorizations`: add `receipt`, keep `school_receipts_json` as the
+    per-line results from the lookup (status, `lms_user_id`,
+    `enrollment_ids`, `login` new/existing, `skipped_values`, refusal
+    code); statuses become AUTHORIZED, IN_PROGRESS, **SUBMITTED** (receipt
+    held), PROVISIONED, PARTIAL, REFUSED, EXPIRED, REVOKED (`PARTIAL_RETRY`
+    goes: the cluster retries, not onboarding).
+
+**Section 6 (live vs planned)**
+25. Order provisioning: "LIVE" stays true for NexusLMS's own order API;
+    add a row **"DMZ enrollment API (satellites): PLANNED, NexusLMS build
+    plan stages 0–5; test on testdmz first"**.
+26. Add a row **"Reporting channel to LEXaiNOVA consoles: PLANNED (stage
+    7)"**: never-change mismatches (fields designated at the Sun), refused
+    enrollments, possible duplicates and skipped values; open until
+    resolved with a reason; audit trail (decisions 68–75).
+27. Satellite tenant isolation: unchanged (mandatory company filtering
+    before client launch, stage 9).
+
+**Document control**
+28. Version `v1.1`; reconciled against round 3 (decisions 52–75) and this
+    guide.
