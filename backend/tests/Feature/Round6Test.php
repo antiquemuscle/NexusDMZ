@@ -137,6 +137,11 @@ class Round6Test extends IntakeTestCase
         $this->asConsole('POST', "/v1/console/seats/{$uids[1]}/revoke?as=seats@example.test", ['reason' => 'Again'])->assertStatus(409);
         $revoke = $this->signed('GET', '/v1/inbox')->json('items.0');
         $this->assertSame(['seat_revoke', $uids[1], 'Company left the MSA'], [$revoke['lines'][0]['type'], $revoke['lines'][0]['seat_id'], $revoke['lines'][0]['reason']]);
+        // NexusLMS's answer, as it sends it: the revoke request settles.
+        $this->signed('POST', '/v1/inbox/results', ['format_version' => '1', 'results' => [['ref' => $revoke['ref'], 'lines' => [
+            ['index' => 0, 'status' => 'seat_revoked', 'seat_id' => $uids[1]],
+        ]]]])->assertOk();
+        $this->assertSame('completed', EnrollmentRequest::where('kind', 'seats')->latest('id')->first()->status);
         $this->events([$this->seatEvent('s3', $uids[1], 'revoked', ['reason' => 'Company left the MSA', 'revoked_by' => 'seats@example.test'])]);
         $seat = $this->asConsole('GET', "/v1/console/seats/{$uids[1]}")->assertOk()->json('data');
         $this->assertSame(['revoked', 'Company left the MSA', null], [$seat['status'], $seat['reason'], $seat['pending']]);

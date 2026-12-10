@@ -51,7 +51,8 @@ class InboxController
             'results.*.ref' => ['required', 'string', 'max:30'],
             'results.*.lines' => ['present', 'array'],
             'results.*.lines.*.index' => ['required', 'integer'],
-            'results.*.lines.*.status' => ['required', 'in:enrolled,seats_added,extended,refused'],
+            // Round 6: seat_revoked answers a console's revoke (found missing in the round 6 live test: one such line refused the school's whole results).
+            'results.*.lines.*.status' => ['required', 'in:enrolled,seats_added,seat_revoked,extended,refused'],
         ]);
 
         return response()->json($inbox->results($this->school($request), (array) $request->input('results')));
