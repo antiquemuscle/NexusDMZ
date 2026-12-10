@@ -22,6 +22,12 @@ class EnrollmentRequest extends Model
         ];
     }
 
+    /** Round 6: seats issued or revoked from a console travel as a request without a platform. */
+    public function console()
+    {
+        return $this->belongsTo(Console::class);
+    }
+
     public function platform()
     {
         return $this->belongsTo(Platform::class);

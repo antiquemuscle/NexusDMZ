@@ -5,12 +5,14 @@ namespace App\Services\Enroll;
 use App\Models\AuditEntry;
 use App\Models\Catalog;
 use App\Models\Console;
+use App\Models\Group;
 use App\Models\InboundRequest;
 use App\Models\Invitation;
 use App\Models\Person;
 use App\Models\Platform;
 use App\Models\Satellite;
 use App\Models\School;
+use App\Models\Seat;
 use App\Support\Normalize;
 use App\Support\Seq;
 use Illuminate\Support\Carbon;
@@ -87,7 +89,31 @@ class Invitations
 
                 continue;
             }
-            $lines[] = ['school_id' => $school->uid, 'type' => $l['type'], 'course_id' => $id];
+            // Round 6 (decisions 88, 108): the line may name the group whose seat it takes, and the seat.
+            $line = ['school_id' => $school->uid, 'type' => $l['type'], 'course_id' => $id];
+            if (! empty($l['lms_group_id'])) {
+                $group = Group::where('school_id', $school->id)->where('lms_group_id', (int) $l['lms_group_id'])->where('status', '!=', 'removed')->first();
+                if (! $group || ! $allows($school->id, $group->company_id)) {
+                    $errors["lines.{$i}"] = ['unknown_group', 'No such group at this school in this console\'s scope.'];
+
+                    continue;
+                }
+                $line['lms_group_id'] = (int) $group->lms_group_id;
+                if (! empty($l['seat_id'])) {
+                    $seat = Seat::where('uid', $l['seat_id'])->first();
+                    if (! $seat || (int) $seat->lms_group_id !== $line['lms_group_id'] || $seat->school_id !== $school->id || ($l['type'] === 'course' && (int) $seat->lms_course_id !== $id) || $seat->status !== 'available') {
+                        $errors["lines.{$i}"] = ['seat_not_available', 'That seat is not an unused seat of this group and course.'];
+
+                        continue;
+                    }
+                    $line['seat_id'] = $seat->uid;
+                }
+            } elseif (! empty($l['seat_id'])) {
+                $errors["lines.{$i}"] = ['group_required', 'A seat is named with its group (lms_group_id).'];
+
+                continue;
+            }
+            $lines[] = $line;
         }
         foreach ((array) ($body['values'] ?? []) as $key => $value) {
             $field = $fields->get($key);
@@ -108,7 +134,7 @@ class Invitations
         $content = [
             'company_id' => $company, 'email' => $email,
             'first_name' => $body['first_name'] ?? null, 'last_name' => $body['last_name'] ?? null,
-            'lines' => $lines, 'values' => (object) ($body['values'] ?? []),
+            'lines' => $lines, 'values' => (object) ($body['values'] ?? []), 'parts' => (object) ($body['parts'] ?? []),
             'expires_at' => isset($body['expires_at']) ? Carbon::parse($body['expires_at'])->utc()->toIso8601ZuluString() : null,
         ];
         $existing = Invitation::where('uid', $uid)->first();
@@ -122,7 +148,7 @@ class Invitations
             'company_id' => $company, 'email' => $email,
             'first_name' => $content['first_name'], 'last_name' => $content['last_name'],
             'lines' => $lines, 'school_uids' => array_values(array_unique(array_column($lines, 'school_id'))),
-            'values' => (array) $content['values'], 'expires_at' => $content['expires_at'],
+            'values' => (array) $content['values'], 'parts' => (array) $content['parts'], 'expires_at' => $content['expires_at'],
             'status' => 'waiting', 'created_by' => $user, 'state_at' => now(), 'pending_handup' => true,
         ]);
         AuditEntry::record('invitation_written', "invitation {$uid}", ['company_id' => $company, 'lines' => $lines], "console {$console->name} for {$user}");
@@ -135,7 +161,7 @@ class Invitations
     {
         return [
             'company_id' => $i->company_id, 'email' => $i->email, 'first_name' => $i->first_name, 'last_name' => $i->last_name,
-            'lines' => $i->lines, 'values' => (object) ($i->values ?? []),
+            'lines' => $i->lines, 'values' => (object) ($i->values ?? []), 'parts' => (object) ($i->parts ?? []),
             'expires_at' => $i->expires_at?->utc()->toIso8601ZuluString(),
         ];
     }
@@ -234,6 +260,18 @@ class Invitations
     }
 
     /** Why an order line doesn't fit its invitation, or null. */
+    /** The invitation's line an order line matches (school, type, course), if any. */
+    public static function lineFor(Invitation $inv, array $item): ?array
+    {
+        foreach ($inv->lines as $l) {
+            if ($l['school_id'] === ($item['school_id'] ?? null) && $l['type'] === ($item['type'] ?? null) && (int) $l['course_id'] === (int) ($item['course_id'] ?? 0)) {
+                return $l;
+            }
+        }
+
+        return null;
+    }
+
     public static function lineProblem(Invitation $inv, array $item): ?array
     {
         if (Normalize::email((string) ($item['email'] ?? '')) !== $inv->email) {
@@ -332,7 +370,7 @@ class Invitations
         return [
             'uid' => $i->uid, 'console' => $i->console, 'origin' => $i->origin, 'company_id' => $i->company_id,
             'email' => $i->email, 'first_name' => $i->first_name, 'last_name' => $i->last_name,
-            'lines' => $i->lines, 'values' => (object) ($i->values ?? []), 'status' => $i->status,
+            'lines' => $i->lines, 'values' => (object) ($i->values ?? []), 'parts' => (object) ($i->parts ?? []), 'status' => $i->status,
             'expires_at' => $i->expires_at?->toIso8601ZuluString(), 'opened_at' => $i->opened_at?->toIso8601ZuluString(),
             'failed_checks' => (int) $i->failed_checks, 'locked_at' => $i->locked_at?->toIso8601ZuluString(),
             'revoked_at' => $i->revoked_at?->toIso8601ZuluString(), 'revoked_by' => $i->revoked_by, 'revoke_reason' => $i->revoke_reason,
@@ -349,7 +387,7 @@ class Invitations
             'console' => $item['console'] ?? null, 'company_id' => $item['company_id'], 'email' => $item['email'],
             'first_name' => $item['first_name'] ?? null, 'last_name' => $item['last_name'] ?? null,
             'lines' => $lines, 'school_uids' => array_values(array_unique(array_column($lines, 'school_id'))),
-            'values' => (array) ($item['values'] ?? []), 'status' => $item['status'],
+            'values' => (array) ($item['values'] ?? []), 'parts' => (array) ($item['parts'] ?? []), 'status' => $item['status'],
             'expires_at' => $item['expires_at'] ?? null, 'opened_at' => $item['opened_at'] ?? null,
             'failed_checks' => (int) ($item['failed_checks'] ?? 0), 'locked_at' => $item['locked_at'] ?? null,
             'revoked_at' => $item['revoked_at'] ?? null, 'revoked_by' => $item['revoked_by'] ?? null,
@@ -365,7 +403,7 @@ class Invitations
         $base = [
             'invitation_id' => $i->uid, 'status' => $i->currentStatus(), 'company_id' => $i->company_id,
             'email' => $i->email, 'first_name' => $i->first_name, 'last_name' => $i->last_name,
-            'lines' => $i->lines, 'values' => (object) ($i->values ?? []),
+            'lines' => $i->lines, 'values' => (object) ($i->values ?? []), 'parts' => (object) ($i->parts ?? []),
             'expires_at' => $i->expires_at?->toIso8601ZuluString(),
         ];
         if ($forPlatform) {

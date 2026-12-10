@@ -1,10 +1,12 @@
 <?php
 
 use App\Http\Controllers\Console\AccessController;
+use App\Http\Controllers\Console\CompanyLinkController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
+use App\Http\Controllers\Console\SeatController;
 use App\Http\Controllers\Enroll\EnrollController;
 use App\Http\Controllers\Intake\BankController;
 use App\Http\Controllers\Intake\CompanyController;
@@ -78,6 +80,14 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
     Route::get('/invitations/{uid}', [InvitationController::class, 'show'])->where('uid', '[A-Za-z0-9._-]{1,120}');
     Route::patch('/invitations/{uid}', [InvitationController::class, 'update'])->where('uid', '[A-Za-z0-9._-]{1,120}');
     Route::post('/invitations/{uid}/revoke', [InvitationController::class, 'revoke'])->where('uid', '[A-Za-z0-9._-]{1,120}');
+    // Round 6: seats (decisions 81-91, 104-110) and company links (106).
+    Route::get('/seats', [SeatController::class, 'index']);
+    Route::post('/seats', [SeatController::class, 'store']);
+    Route::get('/seats/{uid}', [SeatController::class, 'show'])->where('uid', 'seat_[0-9a-z]{26}');
+    Route::post('/seats/{uid}/revoke', [SeatController::class, 'revoke'])->where('uid', 'seat_[0-9a-z]{26}');
+    Route::get('/company-links', [CompanyLinkController::class, 'index']);
+    Route::post('/company-links', [CompanyLinkController::class, 'store']);
+    Route::post('/company-links/{uid}/remove', [CompanyLinkController::class, 'remove'])->where('uid', 'lnk_[0-9a-z]{26}');
 });
 
 /*

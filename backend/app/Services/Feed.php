@@ -7,6 +7,7 @@ use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\Group;
 use App\Models\Person;
+use App\Models\Seat;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -54,11 +55,15 @@ class Feed
         $company = match ($event->type) {
             'enrollment.created' => $p['company_id'] ?? null,
             // The group's company as the Sun holds it (a link made at the Sun wins, decision 94).
-            'group.joined', 'group.left', 'group.updated', 'group.seats' => Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->value('company_id'),
+            'group.joined', 'group.left', 'group.updated', 'group.seats', 'seat.changed' => Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->value('company_id'),
             'enrollment.status_changed', 'question.answered' => $enrollmentCompany(),
             default => null,
         };
         $data = Arr::except($p, ['dmz_student_id', 'lms_user_id', 'company_id']);
+        if ($event->type === 'seat.changed') {
+            // The student a used or owed seat pays for, by DMZ ID (the row follows the group's company).
+            $data['dmz_student_id'] = Seat::where('uid', $p['seat_id'])->value('dmz_id');
+        }
         foreach (['enrolled_at', 'expires_at'] as $field) { // times in UTC with Z, like every console answer
             if (! empty($data[$field])) {
                 $data[$field] = Carbon::parse($data[$field])->utc()->toIso8601ZuluString();

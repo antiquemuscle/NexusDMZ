@@ -10,6 +10,7 @@ use App\Models\GroupMembership;
 use App\Models\GroupSeat;
 use App\Models\Person;
 use App\Services\Feed;
+use App\Services\Seats;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -58,6 +59,12 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
     {
         $p = $event->payload;
         $at = Carbon::parse($event->occurred_at);
+        // Round 6: one seat, with no student lookup needed.
+        if ($event->type === 'seat.changed') {
+            Seats::project($event);
+
+            return null;
+        }
         // Round 5 (decision 93): a group's status and seats, with no student.
         if ($event->type === 'group.updated' || $event->type === 'group.seats') {
             $group = Group::firstOrNew(['school_id' => $event->school_id, 'lms_group_id' => $p['lms_group_id']]);
@@ -79,7 +86,7 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
             }
             $seat->fill([
                 'school_id' => $event->school_id, 'course_code' => $p['course_code'] ?? null, 'course_title' => $p['course_title'] ?? null,
-                'total' => $p['total'], 'used' => $p['used'], 'remaining' => $p['remaining'], 'counted_at' => $at,
+                'total' => $p['total'], 'used' => $p['used'], 'remaining' => $p['remaining'], 'owed' => (int) ($p['owed'] ?? 0), 'counted_at' => $at,
             ])->save();
 
             return null;

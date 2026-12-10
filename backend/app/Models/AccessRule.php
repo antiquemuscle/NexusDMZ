@@ -13,6 +13,6 @@ class AccessRule extends Model
 
     protected function casts(): array
     {
-        return ['companies' => 'array', 'see_questions' => 'boolean', 'see_reports' => 'boolean', 'invitations' => 'boolean'];
+        return ['companies' => 'array', 'see_questions' => 'boolean', 'see_reports' => 'boolean', 'invitations' => 'boolean', 'seats' => 'boolean', 'links' => 'boolean'];
     }
 }

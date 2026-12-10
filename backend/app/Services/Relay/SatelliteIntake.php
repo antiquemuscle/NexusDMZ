@@ -3,7 +3,6 @@
 namespace App\Services\Relay;
 
 use App\Jobs\ProjectEvents;
-use App\Models\EnrollmentRequest;
 use App\Models\Group;
 use App\Models\GroupSeat;
 use App\Models\Person;
@@ -14,8 +13,10 @@ use App\Models\Report;
 use App\Models\ReportEvent;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\CompanyLinks;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Invitations;
+use App\Services\Enroll\RequestUpdate;
 use App\Services\Feed;
 use App\Services\Purge;
 use App\Support\Normalize;
@@ -48,7 +49,8 @@ class SatelliteIntake
                     'purge' => $this->purgeStudent($item['dmz_id']),
                     'question' => $this->question($item),
                     'catalog' => $this->catalogs->store($this->school($item['school']), $item['data']),
-                    'enrollment_update' => $this->enrollmentUpdate($item),
+                    'enrollment_update' => RequestUpdate::apply($item),
+                    'company_link' => CompanyLinks::fromSun($item['data']),
                     'report' => $this->report($item),
                     'invitation' => $this->invitations->fromSun($item['data']),
                     'group_link' => $this->groupLink($item),
@@ -76,25 +78,6 @@ class SatelliteIntake
         }
 
         return ['applied' => count($items), 'events' => $events];
-    }
-
-    /** The Sun's news about one of this satellite's enrollment requests (stages 3, 5). */
-    private function enrollmentUpdate(array $item): void
-    {
-        $r = EnrollmentRequest::where('receipt', $item['receipt'])->lockForUpdate()->first();
-        if (! $r) {
-            return;
-        }
-        $status = $item['status'];
-        $r->fill([
-            'status' => $status,
-            'results' => $item['lines'],
-            'sensitive' => null, // the Sun has it now (decision 64)
-            'collected_at' => $r->collected_at ?? now(),
-            'at_school_at' => $r->at_school_at ?? (in_array($status, ['at_school', 'completed', 'partial'], true) ? now() : null),
-            'completed_at' => $r->completed_at ?? (in_array($status, EnrollmentRequest::FINISHED, true) ? now() : null),
-        ])->save();
-        Invitations::orderUpdated($r->invitation_uid, $status);
     }
 
     /** A report as the Sun holds it, with its steps (stage 7). */
@@ -128,13 +111,13 @@ class SatelliteIntake
         $school = $this->school($item['school']);
         // The whole group comes along: a company satellite may never have had it before the link.
         $group = Group::updateOrCreate(['school_id' => $school->id, 'lms_group_id' => $item['lms_group_id']], [
-            'name' => $item['name'] ?? 'Group '.$item['lms_group_id'], 'company_id' => $item['company_id'], 'company_source' => 'dmz',
+            'name' => $item['name'] ?? 'Group '.$item['lms_group_id'], 'company_id' => $item['company_id'], 'company_source' => $item['company_source'] ?? 'dmz',
             'sharing' => $item['sharing'] ?? null, 'status' => $item['status'] ?? 'active', 'managers' => $item['managers'] ?? null,
         ]);
         foreach ($item['seats'] ?? [] as $seat) {
             GroupSeat::updateOrCreate(['group_id' => $group->id, 'lms_course_id' => $seat['lms_course_id']], [
                 'school_id' => $school->id, 'course_code' => $seat['course_code'] ?? null, 'course_title' => $seat['course_title'] ?? null,
-                'total' => $seat['total'], 'used' => $seat['used'], 'remaining' => $seat['remaining'],
+                'total' => $seat['total'], 'used' => $seat['used'], 'remaining' => $seat['remaining'], 'owed' => (int) ($seat['owed'] ?? 0),
                 'counted_at' => isset($seat['counted_at']) ? Carbon::parse($seat['counted_at']) : null,
             ]);
         }

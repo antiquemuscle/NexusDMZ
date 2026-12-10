@@ -89,6 +89,10 @@ class ReadController extends ConsoleController
             'seats' => DB::table('group_seats')->where('group_id', $g->id)->orderBy('lms_course_id')->get()->map(fn ($r) => [
                 'lms_course_id' => (int) $r->lms_course_id, 'course_code' => $r->course_code, 'course_title' => $r->course_title,
                 'total' => (int) $r->total, 'used' => (int) $r->used, 'remaining' => (int) $r->remaining,
+                'owed' => (int) $r->owed, // round 6: seats owed for held enrollments
+                // Issued from a console here, not yet applied by NexusLMS (counted nowhere until then).
+                'pending' => DB::table('seats')->where('school_id', $g->school_id)->where('lms_group_id', $g->lms_group_id)
+                    ->where('lms_course_id', $r->lms_course_id)->where('status', 'pending')->count(),
                 'counted_at' => self::time($r->counted_at),
             ])->all(),
         ]);
@@ -247,6 +251,8 @@ class ReadController extends ConsoleController
             'see_questions' => $rule->see_questions,
             'see_reports' => (bool) $rule->see_reports,
             'invitations' => (bool) $rule->invitations,
+            'seats' => (bool) $rule->seats,
+            'links' => (bool) $rule->links,
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

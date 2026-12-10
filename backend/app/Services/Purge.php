@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\AuditEntry;
+use App\Models\CompanyLink;
 use App\Models\Event;
 use App\Models\Invitation;
 use App\Models\Person;
 use App\Models\ProfileValue;
 use App\Models\Report;
+use App\Models\Seat;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -43,6 +45,9 @@ class Purge
                     ->orWhereIn('email', DB::table('person_contacts')->where('person_id', $person->id)->where('kind', 'email')->select('value'))->delete(),
             ];
             $this->feed->purged($person->dmz_id); // consoles are told to drop the student
+            // Round 6: the person's company links go; their seats stay (a group's), without them.
+            $counts['company_links'] = CompanyLink::where('dmz_id', $person->dmz_id)->delete();
+            Seat::where('dmz_id', $person->dmz_id)->update(['dmz_id' => null]);
             $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions
             AuditEntry::record('person_purged', "person {$person->dmz_id}", ['reason' => $reason] + $counts);
 

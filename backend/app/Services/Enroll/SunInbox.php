@@ -26,11 +26,12 @@ class SunInbox
     public function __construct(private Reports $reports) {}
 
     /** Requests a satellite handed up in its answer to a push. */
-    public function collect(Satellite $satellite, array $requests): void
+    public function collect(?Satellite $satellite, array $requests): void
     {
         foreach ($requests as $r) {
             DB::transaction(function () use ($satellite, $r) {
-                $inbound = InboundRequest::where('satellite_id', $satellite->id)->where('receipt', $r['receipt'])->lockForUpdate()->first();
+                // No satellite: a console request written on the Sun itself (round 6).
+                $inbound = InboundRequest::where('satellite_id', $satellite?->id)->where('receipt', $r['receipt'])->lockForUpdate()->first();
                 if ($inbound) {
                     $inbound->update(['seq' => Seq::next()]); // tell it again: the earlier update may not have arrived
 
@@ -49,7 +50,7 @@ class SunInbox
                     $bySchool[$line['school_id']][] = $line;
                 }
                 $inbound = InboundRequest::create([
-                    'satellite_id' => $satellite->id, 'receipt' => $r['receipt'], 'order_id' => $r['order_id'],
+                    'satellite_id' => $satellite?->id, 'receipt' => $r['receipt'], 'order_id' => $r['order_id'],
                     'source' => $r['source'] ?? null, 'platform' => $r['platform'] ?? null,
                     'refused' => $refused, 'seq' => Seq::next(),
                     'invitation_uid' => $r['invitation_id'] ?? null,
@@ -76,7 +77,7 @@ class SunInbox
                         'school_id' => $school->id,
                         'payload' => [
                             'order_id' => $r['order_id'], 'purchaser' => $r['purchaser'] ?? null, 'source' => $r['source'] ?? null,
-                            'platform' => $r['platform'] ?? null, 'satellite' => $satellite->name,
+                            'platform' => $r['platform'] ?? null, 'satellite' => $satellite?->name ?? Invitations::here(),
                             'invitation_id' => $r['invitation_id'] ?? null,
                             'lines' => array_map(fn ($l) => $l + ['company' => $names[$l['company_id'] ?? ''] ?? null], $lines),
                         ],
@@ -87,7 +88,7 @@ class SunInbox
                 foreach ($refused as $line) {
                     $this->reports->raise('refused_enrollment', School::where('uid', $line['school_id'] ?? '')->value('id'),
                         "Enrollment line refused ({$line['code']}): {$line['message']}",
-                        ['receipt' => $r['receipt'], 'order_id' => $r['order_id'], 'platform' => $r['platform'] ?? null, 'satellite' => $satellite->name] + $line);
+                        ['receipt' => $r['receipt'], 'order_id' => $r['order_id'], 'platform' => $r['platform'] ?? null, 'satellite' => $satellite?->name] + $line);
                 }
             });
         }
@@ -139,6 +140,9 @@ class SunInbox
                 $item->update(['status' => 'done', 'result' => $lines, 'done_at' => now(), 'sensitive' => null]);
                 $item->request->update(['seq' => Seq::next()]);
                 Invitations::inboundUpdated($item->request, self::update($item->request)['status']);
+                if ($item->request->satellite_id === null) {
+                    RequestUpdate::apply(self::update($item->request)); // written on the Sun itself (round 6)
+                }
                 $byIndex = collect($item->payload['lines'])->keyBy('index');
                 foreach ($lines as $line) {
                     $orig = $byIndex->get($line['index'] ?? -1) ?? [];

@@ -111,6 +111,10 @@ class InvitationController extends ConsoleController
             'lines.*.school_id' => ['required', 'string', 'size:26'],
             'lines.*.type' => ['required', 'in:'.implode(',', Invitations::TYPES)],
             'lines.*.course_id' => ['required', 'integer'],
+            // Round 6 (decisions 88, 108): the group whose seat the enrollment takes, and the seat.
+            'lines.*.lms_group_id' => ['nullable', 'integer', 'min:1'],
+            'lines.*.seat_id' => ['nullable', 'string', 'regex:/^seat_[0-9a-z]{26}$/'],
+            'parts' => ['nullable', 'array', 'max:50'],
             'values' => ['nullable', 'array', 'max:100'],
             'expires_at' => ['nullable', 'date', 'after:now'],
         ]);

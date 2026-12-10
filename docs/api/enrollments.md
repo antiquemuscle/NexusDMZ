@@ -536,3 +536,20 @@ NexusLMS. A course or package line takes any company ID; only
 (`unknown_company`). NexusLMS records the company with the enrollment and
 places the student in no NexusLMS group.
 
+## 13. A group and its seat (round 6, 2026-12-10)
+
+A course or package line may name the NexusLMS group whose seat the
+enrollment takes, `lms_group_id`, and optionally the seat, `seat_id`
+(decision 88). An invitation that names them gives them to the order.
+
+- The group must be one this DMZ knows at the school; otherwise the line is
+  refused with `unknown_group`. A `seat_id` needs its group
+  (`group_required`).
+- NexusLMS uses the seat named if it is still unused, else the group's
+  oldest unused seat for that course.
+- **No seat free: the enrollment still goes ahead** (decision 89). The
+  student finishes onboarding and the identity questions; the course shows
+  on their dashboard, locked as if by a prerequisite, until the group gets a
+  seat for it. The school's admins are emailed. The line's result lists the
+  seat (`seats`: `seat_id`, `status` `used` or `owed`).
+

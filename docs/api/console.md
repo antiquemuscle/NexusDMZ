@@ -562,3 +562,83 @@ shows `console`, `created_by`, `written_at` (the satellite), `opened_at`,
 `failed_checks`, `receipt` (its order) and `dmz_student_id` once the student
 is known.
 
+## Seats (round 6, 2026-12-10)
+
+NexusLMS keeps the truth about seats (decision 82). **Every seat has its own
+permanent seat ID** (`seat_` + 26 characters, decision 87), always belongs to
+a group (decision 110), and is reported to the DMZs each time it changes.
+
+| Status | Meaning |
+|---|---|
+| `available` | Unused. |
+| `used` | Pays for an enrollment (`lms_enrollment_id`, `dmz_student_id`). |
+| `owed` | An enrollment came with its group when no seat was free: the course is held (locked as if by a prerequisite) and the group owes the seat (decisions 89, 90). |
+| `filled` | An owed seat that a new seat paid for (decision 91): the new seat is `used` by the same enrollment. |
+| `revoked` | Taken back unused, with the `reason` (decision 109). |
+| `pending` | Issued from a console here; on its way to NexusLMS, counted nowhere yet. |
+| `refused` | Issued from a console but refused by NexusLMS (`refusal` says why); it never existed. |
+
+**Who may issue or revoke.** The DMZ administrator allows a console
+(`dmz:console:seats <console>`); the console names which of its users may,
+with `"seats": true` in their access rule. Reading needs neither.
+
+| Call | Purpose |
+|---|---|
+| `GET /v1/console/seats` | List (`lms_group_id`, `course_id`, `status`, `after`, `limit`). |
+| `GET /v1/console/seats/{seat_id}` | One, with its `history` (every state NexusLMS reported). |
+| `POST /v1/console/seats?as=` | Issue seats to a group for a course. |
+| `POST /v1/console/seats/{seat_id}/revoke?as=` | `{"reason": "…"}` (required): revoke an unused seat. |
+
+```json
+POST /v1/console/seats?as=manager@lexainova.example
+{ "format_version": "1", "request_id": "MSA-2027-0001", "school_id": "01kx…",
+  "lms_group_id": 11, "course_id": 2, "quantity": 25, "note": "MSA 2027" }
+```
+
+The answer is `202` with a `receipt`, its `status` and the `seat_ids` made
+here. The same `request_id` with the same content answers the same receipt;
+with different content `409 idempotency_conflict`. The request travels to
+NexusLMS like an enrollment (decision 84): on the Sun's next push, then the
+school's cycle. NexusLMS fills the group's owed seats first, which opens the
+held courses, and the rest are available. Each seat then arrives back with
+its status. Errors: `unknown_school`, `unknown_group`, `unknown_course`,
+`outside_scope`, `seat_not_revocable` (409: not an unused seat NexusLMS has
+applied).
+
+The groups list (`GET /v1/console/groups`) shows per course `owed` and
+`pending` next to `total`, `used` and `remaining`.
+
+## Company links (round 6, 2026-12-10)
+
+LEXaiNOVA links a company to a **group** or to a **student** (decision 106).
+A group has one company: its link replaces the company NexusLMS sent until
+the link is removed. A student link lets the company see the student's
+records that carry no company, as the student's own permission does
+(decision 17). The DMZ administrator allows a console
+(`dmz:console:links <console>`); the console names users with `"links": true`.
+
+| Call | Purpose |
+|---|---|
+| `GET /v1/console/company-links` | List (`kind`, `company`, `status`). |
+| `POST /v1/console/company-links?as=` | Link. |
+| `POST /v1/console/company-links/{link_id}/remove?as=` | `{"reason": "…"}` (required). |
+
+```json
+{ "format_version": "1", "kind": "group", "school_id": "01kx…", "lms_group_id": 11, "company_id": "GWFS", "note": "Per MSA" }
+{ "format_version": "1", "kind": "student", "dmz_student_id": "dmz_01…", "company_id": "GWFS" }
+```
+
+A link made on a satellite is handed up to the Sun, applied there and passed
+to every satellite carrying its school or company. The same link again
+answers `200` with it; a new one `201`.
+
+## Invitations: group, seat and parts (round 6)
+
+An invitation line may name the NexusLMS group whose seat the enrollment
+takes (`lms_group_id`) and, with it, an unused seat (`seat_id`; decision
+88). The order made from the invitation carries them to NexusLMS. An
+invitation may also carry `parts`: any named values (an object) kept with it
+and returned on reads and to the onboarding site, for rules that may come
+later (decision 108). Errors: `unknown_group`, `seat_not_available`,
+`group_required`.
+

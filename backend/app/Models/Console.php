@@ -14,7 +14,7 @@ class Console extends Model
 
     protected function casts(): array
     {
-        return ['manages_access' => 'boolean', 'invites' => 'boolean', 'last_request_at' => 'datetime'];
+        return ['manages_access' => 'boolean', 'invites' => 'boolean', 'seats' => 'boolean', 'links' => 'boolean', 'last_request_at' => 'datetime'];
     }
 
     public function keys(): HasMany

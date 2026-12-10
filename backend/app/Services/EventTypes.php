@@ -44,6 +44,26 @@ final class EventTypes
                 'total' => ['required', 'integer'],
                 'used' => ['required', 'integer', 'min:0'],
                 'remaining' => ['required', 'integer'],
+                'owed' => ['nullable', 'integer', 'min:0'], // round 6: seats owed for held enrollments
+            ],
+            // Round 6 (decisions 82, 87): one seat, by its permanent ID; no student details beyond NexusLMS IDs.
+            'seat.changed' => [
+                'seat_id' => ['required', 'string', 'regex:/^seat_[0-9a-z]{26}$/'],
+                'lms_group_id' => ['required', 'integer'],
+                'lms_course_id' => ['required', 'integer'],
+                'course_code' => ['nullable', 'string', 'max:255'],
+                'status' => ['required', 'in:available,used,owed,filled,revoked'],
+                'source' => ['nullable', 'string', 'max:30'],
+                'issued_from' => ['nullable', 'string', 'max:120'],
+                'issued_by' => ['nullable', 'string', 'max:255'],
+                'order_id' => ['nullable', 'string', 'max:120'],
+                'lms_enrollment_id' => ['nullable', 'integer'],
+                'lms_user_id' => ['nullable', 'integer'],
+                'used_at' => ['nullable', 'date'],
+                'revoked_at' => ['nullable', 'date'],
+                'revoked_by' => ['nullable', 'string', 'max:255'],
+                'reason' => ['nullable', 'string', 'max:2000'],
+                'issued_at' => ['nullable', 'date'],
             ],
             'enrollment.created' => $student + [
                 'lms_enrollment_id' => ['required', 'integer'],

@@ -26,7 +26,7 @@ class Invitation extends Model
     protected function casts(): array
     {
         return [
-            'lines' => 'array', 'school_uids' => 'array', 'values' => 'array',
+            'lines' => 'array', 'school_uids' => 'array', 'values' => 'array', 'parts' => 'array',
             'expires_at' => 'datetime', 'opened_at' => 'datetime', 'locked_at' => 'datetime',
             'revoked_at' => 'datetime', 'state_at' => 'datetime', 'pending_handup' => 'boolean',
         ];

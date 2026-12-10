@@ -3,6 +3,7 @@
 namespace App\Services\Relay;
 
 use App\Models\Catalog;
+use App\Models\CompanyLink;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\InboundRequest;
@@ -14,6 +15,7 @@ use App\Models\Report;
 use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\CompanyLinks;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Invitations;
 use App\Services\Enroll\Reports;
@@ -45,7 +47,7 @@ class SunPush
 
     public const BATCH = 200;
 
-    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs, private Invitations $invitations) {}
+    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs, private Invitations $invitations, private CompanyLinks $links) {}
 
     /** @return array{sent: int, error: ?string} */
     public function push(Satellite $satellite, int $maxBatches = 25): array
@@ -249,12 +251,19 @@ class SunPush
         // Round 5: invitations for this satellite's schools and companies.
         $uids = $schools === null ? null : School::whereIn('id', $schools)->pluck('uid')->all();
         $invitations = Invitation::where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
+        // Round 6: company links for this satellite's schools and companies.
+        $links = CompanyLink::with('school')->where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
         // Only as far as every list is complete, so nothing is skipped.
         $cut = min(
             $inbound->count() === self::BATCH ? $inbound->last()->seq : PHP_INT_MAX,
             $reports->count() === self::BATCH ? $reports->last()->seq : PHP_INT_MAX,
             $invitations->count() === self::BATCH ? $invitations->last()->seq : PHP_INT_MAX,
+            $links->count() === self::BATCH ? $links->last()->seq : PHP_INT_MAX,
         );
+        $linksLast = $links->last()?->seq;
+        $links = $links->concat(CompanyLink::with('school')->where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())
+            ->filter(fn (CompanyLink $l) => ($schools === null || $l->school_id === null || in_array($l->school_id, $schools, true))
+                && ($satellite->company_ids === null || in_array($l->company_id, $satellite->company_ids, true)));
         $invitationsLast = $invitations->last()?->seq;
         // Sent again for two minutes after a change, as with enrollment updates (applying twice changes nothing).
         $invitations = $invitations->concat(Invitation::where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())->filter(fn (Invitation $i) => ($uids === null || array_intersect($i->school_uids, $uids) !== [])
@@ -262,6 +271,7 @@ class SunPush
         $changes = $inbound->map(fn ($r) => [$r->seq, SunInbox::update($r)])
             ->concat($reports->map(fn ($r) => [$r->seq, ['kind' => 'report'] + Reports::data($r)]))
             ->concat($invitations->map(fn ($i) => [$i->seq, ['kind' => 'invitation', 'data' => Invitations::state($i)]]))
+            ->concat($links->map(fn ($l) => [$l->seq, ['kind' => 'company_link', 'data' => CompanyLinks::state($l)]]))
             ->filter(fn ($c) => $c[0] <= $cut)->sortBy(fn ($c) => $c[0])->values();
         foreach ($recent as $r) {
             $items[] = SunInbox::update($r);
@@ -276,6 +286,7 @@ class SunPush
             $cursor = max($cursor, (int) (InboundRequest::where('satellite_id', $satellite->id)->max('seq') ?? 0));
             $cursor = max($cursor, (int) ($reports->last()?->seq ?? 0));
             $cursor = max($cursor, (int) ($invitationsLast ?? 0));
+            $cursor = max($cursor, (int) ($linksLast ?? 0));
         }
 
         return [$items, $cursor, $hashes, $more];
@@ -299,7 +310,10 @@ class SunPush
         return $this->companyCache[$dmzId] ??= DB::table('people')->where('dmz_id', $dmzId)
             ->where(fn ($q) => $q->whereExists(fn ($e) => $e->selectRaw('1')->from('group_memberships')->join('groups', 'groups.id', '=', 'group_memberships.group_id')
                 ->whereColumn('group_memberships.person_id', 'people.id')->whereNull('group_memberships.left_at')->whereIn('groups.company_id', $allowed))
-                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('enrollments')->whereColumn('enrollments.person_id', 'people.id')->whereIn('enrollments.company_id', $allowed)))
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('enrollments')->whereColumn('enrollments.person_id', 'people.id')->whereIn('enrollments.company_id', $allowed))
+                // Round 6: a student LEXaiNOVA linked to one of the companies.
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('company_links')->whereColumn('company_links.dmz_id', 'people.dmz_id')
+                    ->where('company_links.kind', 'student')->where('company_links.status', 'active')->whereIn('company_links.company_id', $allowed)))
             ->exists();
     }
 
@@ -344,6 +358,7 @@ class SunPush
         // What the satellite hands up (round 3 stages 3, 7).
         // Invitations first, so an order made from one finds it (round 5).
         $this->invitations->fromSatellite($satellite, (array) $response->json('invitations', []));
+        $this->links->fromSatellite($satellite, (array) $response->json('company_links', []));
         $this->inbox->collect($satellite, (array) $response->json('enrollments', []));
         $this->reports->applyFromSatellite((array) $response->json('report_events', []));
 

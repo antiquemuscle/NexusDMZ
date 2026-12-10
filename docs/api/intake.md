@@ -173,3 +173,18 @@ seats change (seats added or taken back, a seat used or given back), and
 A company link made on the Sun (`dmz:group:company`, decision 94) is kept
 when NexusLMS sends the group again.
 
+## Round 6: seats by ID (decisions 82, 87-91, 104-110)
+
+`group.seats` also carries `owed` (seats the group owes for held
+enrollments). Each seat is sent as it changes:
+
+| Type | Payload |
+|---|---|
+| `seat.changed` | `seat_id`, `lms_group_id`, `lms_course_id`, `course_code`, `status` (`available`, `used`, `owed`, `filled`, `revoked`), `source`, `issued_from`, `issued_by`, `order_id`, `lms_enrollment_id`, `lms_user_id`, `used_at`, `revoked_at`, `revoked_by`, `reason`, `issued_at` |
+
+No `dmz_student_id`: the DMZ finds the student from `lms_user_id`. The
+school's inbox may also hold console seat lines: `seats` (`lms_group_id`,
+`course_id`, `quantity`, `seat_ids`, `by`, `console`, `note`) answered
+`seats_added`, and `seat_revoke` (`seat_id`, `reason`, `by`, `console`)
+answered `seat_revoked`, or `refused` with a message.
+

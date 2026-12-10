@@ -4,6 +4,7 @@ namespace App\Services\Relay;
 
 use App\Models\EnrollmentRequest;
 use App\Models\ReportEvent;
+use App\Services\CompanyLinks;
 use App\Services\Enroll\Invitations;
 
 /**
@@ -17,21 +18,27 @@ class Handup
 {
     public const ENROLLMENTS = 100;
 
+    /** One request as it travels to the Sun (a platform's enrollment, or seats from a console). */
+    public static function request(EnrollmentRequest $r): array
+    {
+        return [
+            'receipt' => $r->receipt,
+            'order_id' => $r->order_id,
+            'source' => $r->source,
+            'platform' => $r->platform?->name ?? $r->console?->name,
+            'purchaser' => $r->purchaser,
+            'lines' => $r->lines,
+            'results' => $r->results,
+            'sensitive' => (object) $r->sensitiveValues(),
+            'invitation_id' => $r->invitation_uid,
+        ];
+    }
+
     public function answer(): array
     {
         return [
-            'enrollments' => EnrollmentRequest::with('platform')->whereNull('collected_at')->orderBy('id')->limit(self::ENROLLMENTS)->get()
-                ->map(fn (EnrollmentRequest $r) => [
-                    'receipt' => $r->receipt,
-                    'order_id' => $r->order_id,
-                    'source' => $r->source,
-                    'platform' => $r->platform?->name,
-                    'purchaser' => $r->purchaser,
-                    'lines' => $r->lines,
-                    'results' => $r->results,
-                    'sensitive' => (object) $r->sensitiveValues(),
-                    'invitation_id' => $r->invitation_uid,
-                ])->all(),
+            'enrollments' => EnrollmentRequest::with(['platform', 'console'])->whereNull('collected_at')->orderBy('id')->limit(self::ENROLLMENTS)->get()
+                ->map(fn (EnrollmentRequest $r) => self::request($r))->all(),
             'report_events' => ReportEvent::with('report')->whereNull('sent_at')->orderBy('id')->limit(500)->get()
                 ->map(fn (ReportEvent $e) => [
                     'uid' => $e->uid, 'report' => $e->report->uid, 'action' => $e->action,
@@ -39,6 +46,8 @@ class Handup
                 ])->all(),
             // Round 5: invitations written or changed here, until the Sun sends them back.
             'invitations' => Invitations::handup(),
+            // Round 6: company links written here, until the Sun sends them back.
+            'company_links' => CompanyLinks::handup(),
         ];
     }
 }

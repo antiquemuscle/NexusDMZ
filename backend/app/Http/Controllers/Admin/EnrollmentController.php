@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Models\CompanyLink;
 use App\Models\Console;
 use App\Models\EnrollmentRequest;
 use App\Models\Group;
@@ -11,6 +12,7 @@ use App\Models\Invitation;
 use App\Models\Platform;
 use App\Models\Report;
 use App\Models\School;
+use App\Models\Seat;
 use App\Models\Setting;
 use Illuminate\Http\Request;
 
@@ -46,7 +48,15 @@ class EnrollmentController
         $groups = Group::orderBy('school_id')->orderBy('name')->get();
         $seats = GroupSeat::orderBy('lms_course_id')->get()->groupBy('group_id');
 
-        return view('admin.invitations', compact('invitations', 'consoles', 'schools', 'groups', 'seats', 'status'));
+        // Round 6: seats by ID, consoles allowed to issue them or link companies, and the links.
+        $seatConsoles = Console::where('seats', true)->orderBy('name')->pluck('name');
+        $linkConsoles = Console::where('links', true)->orderBy('name')->pluck('name');
+        $recentSeats = Seat::orderByDesc('updated_at')->limit(100)->get();
+        $pending = Seat::where('status', Seat::PENDING)->selectRaw("school_id || '-' || lms_group_id || '-' || lms_course_id as k, count(*) as n")
+            ->groupByRaw("school_id || '-' || lms_group_id || '-' || lms_course_id")->pluck('n', 'k');
+        $links = CompanyLink::orderByDesc('id')->limit(200)->get();
+
+        return view('admin.invitations', compact('invitations', 'consoles', 'schools', 'groups', 'seats', 'status', 'seatConsoles', 'linkConsoles', 'recentSeats', 'pending', 'links'));
     }
 
     public function reviews(Request $request)

@@ -56,6 +56,9 @@ class EnrollController
             'line_items.*.phone' => ['nullable', 'string', 'max:50'],
             'line_items.*.state' => ['nullable', 'string', 'max:50'],
             'line_items.*.company_id' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/'],
+            // Round 6 (decision 88): the NexusLMS group whose seat the enrollment takes, and optionally the seat.
+            'line_items.*.lms_group_id' => ['nullable', 'integer', 'min:1'],
+            'line_items.*.seat_id' => ['nullable', 'string', 'regex:/^seat_[0-9a-z]{26}$/'],
             'line_items.*.profile' => ['nullable', 'array', 'max:100'],
         ]);
         if ($v->fails()) {

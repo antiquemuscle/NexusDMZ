@@ -15,7 +15,8 @@ use Illuminate\Support\Collection;
  *   limit. A scope is a school (or every school) and a company (or every
  *   company plus every independent student).
  * - A company also covers independent students who gave that company
- *   permission (decision 17), and only while it stands.
+ *   permission (decision 17), or whom LEXaiNOVA linked to it (decision
+ *   106), and only while it stands.
  * - When the request names a console user ("as"), that user's access rule
  *   narrows it further: a list of companies, and whether they may see
  *   question content (decision 33).
@@ -145,10 +146,15 @@ class ConsoleAccess
     {
         $r->where(function (Builder $c) use ($companies, $company, $person) {
             $c->whereIn($company, $companies)
-                ->orWhere(fn (Builder $i) => $i->whereNull($company)->whereExists(fn (Builder $p) => $p->selectRaw('1')->from('permissions')
-                    ->whereRaw("permissions.person_id = {$person}")
-                    ->whereIn('permissions.company_id', $companies)
-                    ->whereNull('permissions.withdrawn_at')));
+                ->orWhere(fn (Builder $i) => $i->whereNull($company)->where(fn (Builder $why) => $why
+                    ->whereExists(fn (Builder $p) => $p->selectRaw('1')->from('permissions')
+                        ->whereRaw("permissions.person_id = {$person}")
+                        ->whereIn('permissions.company_id', $companies)
+                        ->whereNull('permissions.withdrawn_at'))
+                    // Round 6 (decision 106): a student LEXaiNOVA linked to the company.
+                    ->orWhereExists(fn (Builder $l) => $l->selectRaw('1')->from('company_links')->join('people as linked', 'linked.dmz_id', '=', 'company_links.dmz_id')
+                        ->whereRaw("linked.id = {$person}")->where('company_links.kind', 'student')->where('company_links.status', 'active')
+                        ->whereIn('company_links.company_id', $companies))));
         });
     }
 }

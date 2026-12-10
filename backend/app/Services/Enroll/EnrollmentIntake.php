@@ -4,6 +4,7 @@ namespace App\Services\Enroll;
 
 use App\Models\Catalog;
 use App\Models\EnrollmentRequest;
+use App\Models\Group;
 use App\Models\PlatformKey;
 use App\Models\School;
 use App\Models\Setting;
@@ -63,6 +64,13 @@ class EnrollmentIntake
             $catalog = $school ? $catalogs->get($school->id) : null;
             if ($invitation) {
                 $item['company_id'] = $invitation->company_id; // the invitation's company
+                // Its group and seat, when the invitation names them (round 6, decisions 88, 108).
+                $invited = Invitations::lineFor($invitation, $item);
+                foreach (['lms_group_id', 'seat_id'] as $k) {
+                    if (empty($item[$k]) && ! empty($invited[$k])) {
+                        $item[$k] = $invited[$k];
+                    }
+                }
             }
             [$line, $secret, $refusal] = $this->line($i, $item, in_array($item['school_id'], $allowed, true), $school, $catalog);
             if ($invitation && ! $refusal && ($problem = Invitations::lineProblem($invitation, $item))) {
@@ -117,7 +125,7 @@ class EnrollmentIntake
         }
         $companyId = filled($item['company_id'] ?? null) ? trim($item['company_id']) : Catalogs::INDEPENDENT;
         $line = ['index' => $i, 'company_id' => $companyId, 'profile' => $plain, 'sensitive_keys' => array_keys($secret)]
-            + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id']));
+            + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id']));
         $refuse = fn (string $code, string $message, array $extra = []) => [$line, [], ['code' => $code, 'message' => $message] + $extra];
 
         if (! $allowed) {
@@ -146,6 +154,13 @@ class EnrollmentIntake
         // seats need a group in NexusLMS that carries the company ID.
         if ($type === 'group_seats' && ! in_array($companyId, $this->catalogs->companyIds($catalog), true)) {
             return $refuse('unknown_company', 'That company is not in the catalog.');
+        }
+        // Round 6: a named group must be one this DMZ knows at the school (decision 88).
+        if (! empty($item['lms_group_id']) && ! Group::where('school_id', $school->id)->where('lms_group_id', (int) $item['lms_group_id'])->where('status', '!=', 'removed')->exists()) {
+            return $refuse('unknown_group', 'No such group at this school.');
+        }
+        if (! empty($item['seat_id']) && empty($item['lms_group_id'])) {
+            return $refuse('group_required', 'A seat is named with its group (lms_group_id).');
         }
         foreach ($profile as $k => $v) {
             $field = $fields->get($k);

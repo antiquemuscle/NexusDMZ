@@ -2,6 +2,7 @@
 
 use App\Models\AuditEntry;
 use App\Models\Company;
+use App\Models\CompanyLink;
 use App\Models\Console;
 use App\Models\ConsoleKey;
 use App\Models\ConsoleScope;
@@ -9,7 +10,6 @@ use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\Group;
-use App\Models\GroupSeat;
 use App\Models\Person;
 use App\Models\Platform;
 use App\Models\PlatformKey;
@@ -20,6 +20,7 @@ use App\Models\Setting;
 use App\Models\SunKey;
 use App\Models\User;
 use App\Services\BacklogAlerts;
+use App\Services\CompanyLinks;
 use App\Services\Feed;
 use App\Services\Keys;
 use App\Services\Purge;
@@ -380,7 +381,7 @@ Schedule::command('dmz:alerts:check')->hourly()->withoutOverlapping();
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();
 
 // Round 5 (intent/32 decisions 83, 94): company links at the Sun, and which consoles may write invitations.
-Artisan::command('dmz:group:company {school : school ID (uid)} {lms_group_id} {company : a company ID, or "none"}', function (string $school, int $lms_group_id, string $company, Feed $feed) {
+Artisan::command('dmz:group:company {school : school ID (uid)} {lms_group_id} {company : a company ID, or "none"} {--reason=}', function (string $school, int $lms_group_id, string $company, CompanyLinks $links) {
     $s = School::where('uid', $school)->firstOrFail();
     $group = Group::where('school_id', $s->id)->where('lms_group_id', $lms_group_id)->first();
     if (! $group) {
@@ -388,18 +389,33 @@ Artisan::command('dmz:group:company {school : school ID (uid)} {lms_group_id} {c
 
         return 1;
     }
-    $value = $company === 'none' ? null : $company;
-    $before = $group->company_id;
-    $group->update(['company_id' => $value, 'company_source' => 'dmz']);
-    $seats = GroupSeat::where('group_id', $group->id)->orderBy('lms_course_id')->get()
-        ->map(fn ($r) => $r->only(['lms_course_id', 'course_code', 'course_title', 'total', 'used', 'remaining']) + ['counted_at' => $r->counted_at?->toIso8601ZuluString()])->all();
-    $feed->append($s->id, 'group.linked', null, $value, [
-        'lms_group_id' => (int) $group->lms_group_id, 'company_id' => $value, 'name' => $group->name,
-        'sharing' => $group->sharing, 'status' => $group->status, 'managers' => $group->managers, 'seats' => $seats,
-    ], now());
-    AuditEntry::record('group_company_linked', "group {$group->lms_group_id} at {$s->uid}", ['before' => $before, 'after' => $value]);
-    $this->info("{$group->name} at {$s->name}: ".($value ? "company {$value}" : 'no company').'. Satellites hear on their next push.');
-})->purpose('On the Sun: link a NexusLMS group to a company (round 5, decision 94)');
+    // Round 6: kept as a company link, like a console's (decision 106).
+    if ($company === 'none') {
+        $active = CompanyLink::where('kind', 'group')->where('status', 'active')->where('school_id', $s->id)->where('lms_group_id', $lms_group_id)->get();
+        foreach ($active as $link) {
+            $links->remove($link, 'DMZ manager', $this->option('reason') ?: 'Removed by the DMZ manager');
+        }
+        $this->info($active->isEmpty() ? 'No company link to remove.' : "{$group->name}: link removed; the group has NexusLMS's company again.");
+
+        return 0;
+    }
+    [$link] = $links->write('group', $s, $lms_group_id, null, $company, 'DMZ manager', null, $this->option('reason'));
+    $this->info("{$group->name} at {$s->name}: company {$company} ({$link->uid}). Satellites hear on their next push.");
+})->purpose('On the Sun: link a NexusLMS group to a company (round 5 decision 94, round 6 decision 106)');
+
+Artisan::command('dmz:console:seats {console : name or id} {--off}', function (string $console) {
+    $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
+    $c->update(['seats' => ! $this->option('off')]);
+    AuditEntry::record('console_seats', "console {$c->name}", ['seats' => $c->seats]);
+    $this->info($c->seats ? "{$c->name} may issue and revoke seats, for its users whose access rule allows seats." : "{$c->name} may no longer issue seats.");
+})->purpose('Let a console issue and revoke seats (round 6, decisions 83-84, 109)');
+
+Artisan::command('dmz:console:links {console : name or id} {--off}', function (string $console) {
+    $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
+    $c->update(['links' => ! $this->option('off')]);
+    AuditEntry::record('console_links', "console {$c->name}", ['links' => $c->links]);
+    $this->info($c->links ? "{$c->name} may link companies to students and groups, for its users whose access rule allows links." : "{$c->name} may no longer link companies.");
+})->purpose('Let a console link companies to students and groups (round 6, decision 106)');
 
 Artisan::command('dmz:console:invites {console : name or id} {--off}', function (string $console) {
     $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
