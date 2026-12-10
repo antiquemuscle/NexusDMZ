@@ -632,6 +632,14 @@ A link made on a satellite is handed up to the Sun, applied there and passed
 to every satellite carrying its school or company. The same link again
 answers `200` with it; a new one `201`.
 
+**When a write takes effect.** On a satellite, every write (invitation,
+seat issue or revoke, company link) is kept and handed up on the Sun's next
+push; a group link changes the group's company only once it comes back from
+the Sun (about a minute), so every DMZ shows the same company. Seats stay
+`pending` until NexusLMS applies them and the seat comes back; measured on
+aisa, a console seat request on a satellite came back applied in about 90
+seconds. See `sun.md` for the hand-up.
+
 ## Invitations: group, seat and parts (round 6)
 
 An invitation line may name the NexusLMS group whose seat the enrollment

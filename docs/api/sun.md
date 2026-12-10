@@ -32,6 +32,40 @@ Schools are `{"uid", "name"}`; a school the satellite hasn't seen is created
 | `event` | `school`, `id`, `type`, `format_version`, `occurred_at`, `payload` | stores it as if the school had sent it (once per school + id) and projects it |
 | `question` | `school`, `serial`, `version`, `objective_code`, `concentration_code`, `content` | adds the version; the current version is the highest |
 | `purge` | `dmz_id` | purges the student |
+| `catalog` | `school`, `data` (the school's catalog, round 3) | keeps it for its platforms |
+| `enrollment_update` | `receipt`, `status`, `lines` | updates the order it holds; finished orders lose their encrypted values |
+| `report` | `uid`, `kind`, `school`, `status`, ... (round 3) | keeps the report and its steps |
+| `invitation` | `data`: the invitation's whole state (round 5) | takes it if newer than its own copy; clears its hand-up mark when the Sun's copy is its own |
+| `group_link` | `school`, `lms_group_id`, `name`, `company_id`, `company_source`, `sharing`, `status`, `managers`, `seats` (round 5) | creates or updates the group with its company and seat counts |
+| `company_link` | `data`: the link's whole state (round 6) | takes it if newer; applies nothing itself (the Sun's `group_link` carries a group's company) |
+
+The request body also carries `meta` (`push_seconds`, the schools' cycles),
+which the satellite passes on to platforms as `check_again_after`.
+
+**Every kind must be accepted.** A batch is applied in one transaction: if
+the satellite refuses one item (an unknown kind, a missing field), it
+answers 422 and the Sun keeps its position, so that satellite receives
+nothing more until the fault is fixed. Nothing is lost; it catches up in
+order afterwards. (Found in the round 6 live test, 2026-12-10: the kinds
+`invitation`, `group_link` and `company_link` were missing from the
+satellite's list and stopped every push for about 7 minutes.)
+
+## The answer: the hand-up
+
+The satellite's answer to each batch carries what waits there for the Sun:
+
+| key | what | the Sun |
+|---|---|---|
+| `enrollments` | orders from platforms, and seat and revoke requests from consoles (round 6), up to 100 | records each request and places its lines in the school's inbox |
+| `invitations` | invitations written or changed here (round 5) | keeps the newer state, sequences it for every satellite |
+| `company_links` | company links made or removed here (round 6) | keeps the newer state, applies group links, sequences them |
+| `report_events` | console steps on reports (round 3) | applies them to the report |
+
+A DMZ holding no Sun key (`dmz:sun:key:issue`) is not a satellite: it is a
+Sun, or stands alone. Console writes made there (invitations, seats, company
+links) are applied and sequenced for the push at once, with nothing waiting
+for a hand-up. Consoles connect only to satellites in the planetary design
+(decision 42); this is what makes a single DMZ work on its own.
 
 ## Order and what is sent
 
@@ -41,5 +75,11 @@ skipped) and question versions. A satellite can be limited to some schools
 (`dmz:satellite:schools`); students go with only their logins at those
 schools. Every item is idempotent, so a batch sent twice changes nothing.
 
-Not in format 1 yet (round 2 proposal): company filters, the request
-queue from satellites, statistics, small-group hiding.
+Rounds 3–6 added a third stream, changes with a cluster-wide sequence
+number (enrollment updates, reports, invitations, company links); updates
+from the last two minutes are sent again so a change committed late is never
+skipped. A satellite limited to companies (`dmz:satellite:companies`)
+receives only those companies' invitations, links and reports.
+
+Not in format 1 yet: the request queue from satellites, statistics,
+small-group hiding.
