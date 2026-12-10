@@ -4,6 +4,7 @@ namespace App\Services\Relay;
 
 use App\Models\EnrollmentRequest;
 use App\Models\ReportEvent;
+use App\Services\Enroll\Invitations;
 
 /**
  * On a satellite: what its answer to the Sun's push hands up (round 3,
@@ -29,12 +30,15 @@ class Handup
                     'lines' => $r->lines,
                     'results' => $r->results,
                     'sensitive' => (object) $r->sensitiveValues(),
+                    'invitation_id' => $r->invitation_uid,
                 ])->all(),
             'report_events' => ReportEvent::with('report')->whereNull('sent_at')->orderBy('id')->limit(500)->get()
                 ->map(fn (ReportEvent $e) => [
                     'uid' => $e->uid, 'report' => $e->report->uid, 'action' => $e->action,
                     'by' => $e->by, 'note' => $e->note, 'at' => $e->at->toIso8601ZuluString(),
                 ])->all(),
+            // Round 5: invitations written or changed here, until the Sun sends them back.
+            'invitations' => Invitations::handup(),
         ];
     }
 }

@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Models\Console;
 use App\Models\EnrollmentRequest;
+use App\Models\Group;
+use App\Models\GroupSeat;
 use App\Models\InboxItem;
+use App\Models\Invitation;
 use App\Models\Platform;
 use App\Models\Report;
 use App\Models\School;
@@ -29,6 +33,20 @@ class EnrollmentController
         $waiting = InboxItem::whereIn('status', ['waiting', 'at_school'])->count();
 
         return view('admin.enrollments', compact('platforms', 'requests', 'inbox', 'waiting'));
+    }
+
+    /** Round 5: invitations held here, consoles allowed to write them, and NexusLMS groups with their seats. */
+    public function invitations(Request $request)
+    {
+        $status = $request->query('status');
+        $invitations = Invitation::orderByDesc('id')->limit(200)->get()
+            ->filter(fn (Invitation $i) => ! $status || $i->currentStatus() === $status);
+        $consoles = Console::where('invites', true)->orderBy('name')->pluck('name');
+        $schools = School::pluck('name', 'id');
+        $groups = Group::orderBy('school_id')->orderBy('name')->get();
+        $seats = GroupSeat::orderBy('lms_course_id')->get()->groupBy('group_id');
+
+        return view('admin.invitations', compact('invitations', 'consoles', 'schools', 'groups', 'seats', 'status'));
     }
 
     public function reviews(Request $request)

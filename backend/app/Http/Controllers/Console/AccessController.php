@@ -35,6 +35,8 @@ class AccessController extends ConsoleController
             'see_questions' => ['required', 'boolean'],
             // Round 3 decision 74: whether this user reviews reports (until DaVinci levels).
             'see_reports' => ['sometimes', 'boolean'],
+            // Round 5 decision 83: whether this user may write invitations (the console must be allowed too).
+            'invitations' => ['sometimes', 'boolean'],
             'changed_by' => ['required', 'email', 'max:255'],
         ]);
         if ($check->fails()) {
@@ -46,12 +48,13 @@ class AccessController extends ConsoleController
             'companies' => $data['companies'] === null ? null : array_values($data['companies']),
             'see_questions' => (bool) $data['see_questions'],
             'see_reports' => (bool) ($data['see_reports'] ?? $before?->see_reports ?? false),
+            'invitations' => (bool) ($data['invitations'] ?? $before?->invitations ?? false),
             'updated_by_console_id' => $console->id,
             'updated_by_user' => mb_strtolower($data['changed_by']),
         ]);
         AuditEntry::record('access_rule_saved', "user {$rule->user}", [
-            'before' => $before ? ['companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports] : null,
-            'after' => ['companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports],
+            'before' => $before ? ['companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports, 'invitations' => $before->invitations] : null,
+            'after' => ['companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports, 'invitations' => $rule->invitations],
         ], "console {$console->name} for {$rule->updated_by_user}");
 
         return $this->ok(['data' => ReadController::rule($rule)]);

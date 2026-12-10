@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Console\AccessController;
 use App\Http\Controllers\Console\FeedController;
+use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Enroll\EnrollController;
@@ -43,6 +44,8 @@ Route::prefix('enroll')->middleware([VerifyPlatformKey::class, 'throttle:enroll'
     Route::get('/catalog', [EnrollController::class, 'catalog']);
     Route::post('/orders', [EnrollController::class, 'store']);
     Route::get('/orders/{idempotencyKey}', [EnrollController::class, 'show'])->where('idempotencyKey', '[^/]{1,120}');
+    // Round 5: the onboarding site checks an invitation before showing it.
+    Route::post('/invitations/verify', [EnrollController::class, 'verify']);
 });
 
 /*
@@ -69,6 +72,12 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
     Route::get('/reports/{uid}', [ReportController::class, 'show']);
     Route::post('/reports/{uid}/notes', [ReportController::class, 'note']);
     Route::post('/reports/{uid}/resolve', [ReportController::class, 'resolve']);
+    // Round 5: invitations (decisions 97-103).
+    Route::get('/invitations', [InvitationController::class, 'index']);
+    Route::post('/invitations', [InvitationController::class, 'store']);
+    Route::get('/invitations/{uid}', [InvitationController::class, 'show'])->where('uid', '[A-Za-z0-9._-]{1,120}');
+    Route::patch('/invitations/{uid}', [InvitationController::class, 'update'])->where('uid', '[A-Za-z0-9._-]{1,120}');
+    Route::post('/invitations/{uid}/revoke', [InvitationController::class, 'revoke'])->where('uid', '[A-Za-z0-9._-]{1,120}');
 });
 
 /*

@@ -29,7 +29,7 @@ class EnrollmentIntake
 
     public const CYCLES = 'cycles';
 
-    public function __construct(private Catalogs $catalogs) {}
+    public function __construct(private Catalogs $catalogs, private Invitations $invitations) {}
 
     /** @return array{0: int, 1: array} HTTP status and body */
     public function accept(PlatformKey $key, array $body): array
@@ -43,6 +43,15 @@ class EnrollmentIntake
                 : [409, ['error' => 'idempotency_conflict', 'message' => 'This idempotency key was used before with a different body.']];
         }
 
+        // Round 5: an order made from an invitation (decision 101).
+        $invitation = null;
+        if (filled($body['invitation_id'] ?? null)) {
+            [$invitation, $error] = $this->invitations->forOrder($platform, (string) $body['invitation_id']);
+            if ($error) {
+                return [422, $error];
+            }
+        }
+
         $allowed = $platform->school_uids ?? [];
         $schools = School::whereIn('uid', collect($body['line_items'])->pluck('school_id')->unique())->get()->keyBy('uid');
         $catalogs = Catalog::whereIn('school_id', $schools->pluck('id'))->get()->keyBy('school_id');
@@ -52,7 +61,13 @@ class EnrollmentIntake
         foreach (array_values($body['line_items']) as $i => $item) {
             $school = $schools->get($item['school_id']);
             $catalog = $school ? $catalogs->get($school->id) : null;
+            if ($invitation) {
+                $item['company_id'] = $invitation->company_id; // the invitation's company
+            }
             [$line, $secret, $refusal] = $this->line($i, $item, in_array($item['school_id'], $allowed, true), $school, $catalog);
+            if ($invitation && ! $refusal && ($problem = Invitations::lineProblem($invitation, $item))) {
+                [$secret, $refusal] = [[], $problem];
+            }
             $lines[] = $line;
             if ($secret !== []) {
                 $sensitive[$i] = $secret;
@@ -77,7 +92,11 @@ class EnrollmentIntake
             'lines' => $lines,
             'sensitive' => $sensitive === [] ? null : Crypt::encryptString(json_encode($sensitive)),
             'results' => $results,
+            'invitation_uid' => $invitation?->uid,
         ]));
+        if ($invitation) {
+            $this->invitations->submitted($invitation, $request->receipt, $request->status);
+        }
 
         return [202, $this->receipt($request)];
     }
@@ -123,7 +142,9 @@ class EnrollmentIntake
                     : $refuse('unknown_course', 'No such course at this school.');
             }
         }
-        if (! in_array($companyId, $this->catalogs->companyIds($catalog), true)) {
+        // Company IDs come from LEXaiNOVA (round 5, decisions 94-95); only
+        // seats need a group in NexusLMS that carries the company ID.
+        if ($type === 'group_seats' && ! in_array($companyId, $this->catalogs->companyIds($catalog), true)) {
             return $refuse('unknown_company', 'That company is not in the catalog.');
         }
         foreach ($profile as $k => $v) {

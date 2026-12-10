@@ -80,7 +80,17 @@ class ReadController extends ConsoleController
             'lms_group_id' => (int) $g->lms_group_id,
             'name' => $g->name,
             'company_id' => $g->company_id,
+            'company_source' => $g->company_source,
+            'sharing' => $g->sharing,
+            'status' => $g->status,
+            'managers' => $g->managers === null ? null : (int) $g->managers,
             'members' => DB::table('group_memberships')->where('group_id', $g->id)->whereNull('left_at')->count(),
+            // Round 5 (decision 93): seats per course as NexusLMS counts them.
+            'seats' => DB::table('group_seats')->where('group_id', $g->id)->orderBy('lms_course_id')->get()->map(fn ($r) => [
+                'lms_course_id' => (int) $r->lms_course_id, 'course_code' => $r->course_code, 'course_title' => $r->course_title,
+                'total' => (int) $r->total, 'used' => (int) $r->used, 'remaining' => (int) $r->remaining,
+                'counted_at' => self::time($r->counted_at),
+            ])->all(),
         ]);
     }
 
@@ -236,6 +246,7 @@ class ReadController extends ConsoleController
             'companies' => $rule->companies,
             'see_questions' => $rule->see_questions,
             'see_reports' => (bool) $rule->see_reports,
+            'invitations' => (bool) $rule->invitations,
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

@@ -52,6 +52,7 @@ class SunInbox
                     'satellite_id' => $satellite->id, 'receipt' => $r['receipt'], 'order_id' => $r['order_id'],
                     'source' => $r['source'] ?? null, 'platform' => $r['platform'] ?? null,
                     'refused' => $refused, 'seq' => Seq::next(),
+                    'invitation_uid' => $r['invitation_id'] ?? null,
                 ]);
                 $sensitive = (array) ($r['sensitive'] ?? []);
                 $companies = Company::pluck('name', 'company_id');
@@ -76,11 +77,13 @@ class SunInbox
                         'payload' => [
                             'order_id' => $r['order_id'], 'purchaser' => $r['purchaser'] ?? null, 'source' => $r['source'] ?? null,
                             'platform' => $r['platform'] ?? null, 'satellite' => $satellite->name,
+                            'invitation_id' => $r['invitation_id'] ?? null,
                             'lines' => array_map(fn ($l) => $l + ['company' => $names[$l['company_id'] ?? ''] ?? null], $lines),
                         ],
                         'sensitive' => $secret === [] ? null : Crypt::encryptString(json_encode($secret)),
                     ]);
                 }
+                Invitations::inboundUpdated($inbound, self::update($inbound)['status']);
                 foreach ($refused as $line) {
                     $this->reports->raise('refused_enrollment', School::where('uid', $line['school_id'] ?? '')->value('id'),
                         "Enrollment line refused ({$line['code']}): {$line['message']}",
@@ -135,6 +138,7 @@ class SunInbox
                 $lines = array_values($res['lines'] ?? []);
                 $item->update(['status' => 'done', 'result' => $lines, 'done_at' => now(), 'sensitive' => null]);
                 $item->request->update(['seq' => Seq::next()]);
+                Invitations::inboundUpdated($item->request, self::update($item->request)['status']);
                 $byIndex = collect($item->payload['lines'])->keyBy('index');
                 foreach ($lines as $line) {
                     $orig = $byIndex->get($line['index'] ?? -1) ?? [];

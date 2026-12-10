@@ -154,3 +154,22 @@ its cycle (`dmz:cycle`); the Sun never calls in.
   value removes it.
 
 The path is signed without the query string.
+
+## Round 5: groups and seats (decision 93)
+
+Two event types in `POST /v1/events` concern a group, not a student, so they
+carry no `dmz_student_id` or `lms_user_id`:
+
+| Type | Payload |
+|---|---|
+| `group.updated` | `lms_group_id`, `group_name`, `company_id` (or null), `sharing`, `status` (`active` or `removed`), `managers` |
+| `group.seats` | `lms_group_id`, `lms_course_id`, `course_code`, `course_title`, `total`, `used`, `remaining` (summed over the group's seat pools for that course) |
+
+NexusLMS sends them when a group is created, renamed or removed and when its
+seats change (seats added or taken back, a seat used or given back), and
+`dmz:load` sends the current state. `enrollment.created` now also carries
+`lms_group_id`: the group that paid for it, else the student's group.
+
+A company link made on the Sun (`dmz:group:company`, decision 94) is kept
+when NexusLMS sends the group again.
+

@@ -7,6 +7,7 @@ use App\Models\PlatformKey;
 use App\Models\School;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\EnrollmentIntake;
+use App\Services\Enroll\Invitations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -39,6 +40,7 @@ class EnrollController
             'order_id' => ['required', 'string', 'max:120'],
             'idempotency_key' => ['required', 'string', 'max:120'],
             'source' => ['nullable', 'string', 'max:40'],
+            'invitation_id' => ['nullable', 'string', 'max:120'],
             'purchaser' => ['nullable', 'array'],
             'purchaser.name' => ['nullable', 'string', 'max:255'],
             'purchaser.email' => ['nullable', 'email', 'max:255'],
@@ -60,6 +62,22 @@ class EnrollController
             return response()->json(['format_version' => '1', 'error' => 'invalid', 'errors' => $v->errors()], 422);
         }
         [$status, $body] = $intake->accept($this->key($request), $request->all());
+
+        return response()->json(['format_version' => '1'] + $body, $status);
+    }
+
+    /** POST /v1/enroll/invitations/verify (round 5): the student holds this invitation. */
+    public function verify(Request $request, Invitations $invitations)
+    {
+        $v = Validator::make($request->all(), [
+            'invitation_id' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:255'],
+            'last_name' => ['required', 'string', 'max:255'],
+        ]);
+        if ($v->fails()) {
+            return response()->json(['format_version' => '1', 'error' => 'invalid', 'errors' => $v->errors()], 422);
+        }
+        [$status, $body] = $invitations->verify($this->key($request)->platform, $request->input('invitation_id'), $request->input('email'), $request->input('last_name'));
 
         return response()->json(['format_version' => '1'] + $body, $status);
     }

@@ -6,6 +6,7 @@ use App\Models\Catalog;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\InboundRequest;
+use App\Models\Invitation;
 use App\Models\Person;
 use App\Models\Question;
 use App\Models\QuestionVersion;
@@ -14,6 +15,7 @@ use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolStudent;
 use App\Services\Enroll\Catalogs;
+use App\Services\Enroll\Invitations;
 use App\Services\Enroll\Reports;
 use App\Services\Enroll\SunInbox;
 use App\Services\Feed;
@@ -43,7 +45,7 @@ class SunPush
 
     public const BATCH = 200;
 
-    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs) {}
+    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs, private Invitations $invitations) {}
 
     /** @return array{sent: int, error: ?string} */
     public function push(Satellite $satellite, int $maxBatches = 25): array
@@ -119,11 +121,18 @@ class SunPush
         }
         $items = [];
         foreach ($rows as $row) {
-            if ($row->type !== 'student.purged' && ! $this->companyAllows($satellite, $row->dmz_id)) {
+            // A group's own rows (no student) follow the group's company (round 5).
+            $allowed = match (true) {
+                $row->type === 'student.purged' => true,
+                $row->dmz_id === null => $satellite->company_ids === null || in_array($row->company_id, $satellite->company_ids, true),
+                default => $this->companyAllows($satellite, $row->dmz_id),
+            };
+            if (! $allowed || ($row->dmz_id === null && $row->school_id && $schools !== null && ! in_array($row->school_id, $schools, true))) {
                 continue;
             }
             $item = match (true) {
                 $row->type === 'student.purged' => ['kind' => 'purge', 'dmz_id' => $row->dmz_id],
+                $row->type === 'group.linked' => ['kind' => 'group_link', 'school' => $this->school($row->school_id)] + $row->data,
                 $row->type === 'student.updated' => $this->student($row->dmz_id, $schools),
                 default => $this->event($row, $schools),
             };
@@ -237,10 +246,22 @@ class SunPush
             ->when($schools !== null, fn ($q) => $q->whereIn('school_id', $schools))
             ->when($satellite->company_ids !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('company_id')->orWhereIn('company_id', $satellite->company_ids)))
             ->orderBy('seq')->limit(self::BATCH)->get();
-        // Only as far as both lists are complete, so nothing is skipped.
-        $cut = min($inbound->count() === self::BATCH ? $inbound->last()->seq : PHP_INT_MAX, $reports->count() === self::BATCH ? $reports->last()->seq : PHP_INT_MAX);
+        // Round 5: invitations for this satellite's schools and companies.
+        $uids = $schools === null ? null : School::whereIn('id', $schools)->pluck('uid')->all();
+        $invitations = Invitation::where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
+        // Only as far as every list is complete, so nothing is skipped.
+        $cut = min(
+            $inbound->count() === self::BATCH ? $inbound->last()->seq : PHP_INT_MAX,
+            $reports->count() === self::BATCH ? $reports->last()->seq : PHP_INT_MAX,
+            $invitations->count() === self::BATCH ? $invitations->last()->seq : PHP_INT_MAX,
+        );
+        $invitationsLast = $invitations->last()?->seq;
+        // Sent again for two minutes after a change, as with enrollment updates (applying twice changes nothing).
+        $invitations = $invitations->concat(Invitation::where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())->filter(fn (Invitation $i) => ($uids === null || array_intersect($i->school_uids, $uids) !== [])
+            && ($satellite->company_ids === null || in_array($i->company_id, $satellite->company_ids, true)));
         $changes = $inbound->map(fn ($r) => [$r->seq, SunInbox::update($r)])
             ->concat($reports->map(fn ($r) => [$r->seq, ['kind' => 'report'] + Reports::data($r)]))
+            ->concat($invitations->map(fn ($i) => [$i->seq, ['kind' => 'invitation', 'data' => Invitations::state($i)]]))
             ->filter(fn ($c) => $c[0] <= $cut)->sortBy(fn ($c) => $c[0])->values();
         foreach ($recent as $r) {
             $items[] = SunInbox::update($r);
@@ -254,6 +275,7 @@ class SunPush
             // Nothing past these in either list: the position moves to the end of the sequence read.
             $cursor = max($cursor, (int) (InboundRequest::where('satellite_id', $satellite->id)->max('seq') ?? 0));
             $cursor = max($cursor, (int) ($reports->last()?->seq ?? 0));
+            $cursor = max($cursor, (int) ($invitationsLast ?? 0));
         }
 
         return [$items, $cursor, $hashes, $more];
@@ -320,6 +342,8 @@ class SunPush
             return "The satellite answered {$response->status()}: ".mb_substr($response->body(), 0, 500);
         }
         // What the satellite hands up (round 3 stages 3, 7).
+        // Invitations first, so an order made from one finds it (round 5).
+        $this->invitations->fromSatellite($satellite, (array) $response->json('invitations', []));
         $this->inbox->collect($satellite, (array) $response->json('enrollments', []));
         $this->reports->applyFromSatellite((array) $response->json('report_events', []));
 

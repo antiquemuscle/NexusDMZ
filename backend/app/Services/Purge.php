@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditEntry;
 use App\Models\Event;
+use App\Models\Invitation;
 use App\Models\Person;
 use App\Models\ProfileValue;
 use App\Models\Report;
@@ -37,6 +38,9 @@ class Purge
                 'profile_values' => ProfileValue::where('dmz_id', $person->dmz_id)
                     ->orWhereIn(DB::raw('(school_id, lms_user_id)'), DB::table('school_students')->where('person_id', $person->id)->select('school_id', 'lms_user_id'))->delete(),
                 'reports' => Report::where('dmz_id', $person->dmz_id)->delete(), // their steps go with them
+                // Round 5: invitations naming them (by DMZ ID, or by one of their emails).
+                'invitations' => Invitation::where('dmz_id', $person->dmz_id)
+                    ->orWhereIn('email', DB::table('person_contacts')->where('person_id', $person->id)->where('kind', 'email')->select('value'))->delete(),
             ];
             $this->feed->purged($person->dmz_id); // consoles are told to drop the student
             $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions

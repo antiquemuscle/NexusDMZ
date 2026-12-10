@@ -323,11 +323,17 @@ The companies you may know about. Not paged.
 
 ### 8.4 `GET /v1/console/groups`
 
-A list. `members` counts the students in the group now.
+A list. `members` counts the students in the group now. Since round 5 each
+group also carries its status and its **seats per course as NexusLMS counts
+them** (decision 93), and where its company link came from: `lms` (NexusLMS)
+or `dmz` (linked on the Sun by the DMZ manager, decision 94; it stays).
 
 ```json
 { "format_version": "1", "next": null, "data": [
-  { "school": "01kx…", "lms_group_id": 11, "name": "Harbor", "company_id": "HARBOR", "members": 25 } ] }
+  { "school": "01kx…", "lms_group_id": 11, "name": "Harbor", "company_id": "HARBOR", "company_source": "dmz",
+    "sharing": "shared", "status": "active", "managers": 1, "members": 25,
+    "seats": [ { "lms_course_id": 2, "course_code": "FED-CORE", "course_title": "Federal Core",
+                 "total": 25, "used": 3, "remaining": 22, "counted_at": "2026-12-10T18:00:00Z" } ] } ] }
 ```
 
 ### 8.5 `GET /v1/console/students`
@@ -502,3 +508,57 @@ A report:
 
 Notes and resolutions go up to the Sun on its next push and come back to
 every satellite holding the report.
+
+## Invitations (round 5, 2026-12-10)
+
+When a console emails a student about an enrollment, it writes an
+**invitation** to its satellite (decisions 97-103). **The invitation ID is
+the EAN** (decision 98). The invitation waits for the student's onboarding;
+the onboarding site checks it and sends the order with it, and the order
+goes up to the school as any enrollment does. LEXaiNOVA is the final
+authority over invitations: a console may revoke one and decides how long it
+lives (decision 102). The Sun keeps every invitation and passes it to each
+satellite carrying its schools (decision 99).
+
+**Who may write.** The DMZ administrator allows a console to write
+invitations (`dmz:console:invites <console>`); the console then names which
+of its users may, with `"invitations": true` in their access rule (`PUT
+/v1/console/access/{user}`). Writing, revoking and changing the lifetime
+need `as=<user>` naming such a user. **Reading** needs neither: every
+request sees the invitations in its scope (decision 103).
+
+| Call | Purpose |
+|---|---|
+| `POST /v1/console/invitations?as=` | Write one. |
+| `GET /v1/console/invitations` | List (`status`, `company`, `after`, `limit`). |
+| `GET /v1/console/invitations/{id}` | One. |
+| `PATCH /v1/console/invitations/{id}?as=` | `{"expires_at": "…" | null}`: how long it lives (null = until revoked). |
+| `POST /v1/console/invitations/{id}/revoke?as=` | `{"reason": "…"}` (required). |
+
+```json
+POST /v1/console/invitations?as=manager@lexainova.example
+{ "format_version": "1", "invitation_id": "LNS-2026-8K4M-9X2P", "company_id": "GWFS",
+  "email": "dana.test@example.test", "first_name": "Dana", "last_name": "Test",
+  "lines": [ { "school_id": "01kx…", "type": "course", "course_id": 2 } ],
+  "values": { "employer": "GardaWorld" }, "expires_at": "2027-01-10T00:00:00Z" }
+```
+
+- `invitation_id`: 6-120 characters, letters, digits, `.`, `_`, `-`.
+  `company_id` empty means `INDEPENDENT`.
+- `lines`: courses or packages (`course`, `curriculum`, `bundle`) that are
+  **published** in the catalog this satellite holds, at schools and for a
+  company inside the console's scope (and the user's rule).
+- `values`: any **non-sensitive** field of the invited schools' student
+  dashboard fields, in its format. Sensitive fields (SSN, driver license)
+  and acknowledgements are refused: the student gives those at onboarding.
+- The same ID with the same content answers `200` with the invitation; with
+  different content `409 invitation_exists`. A new invitation answers `201`.
+
+**Statuses:** `waiting` → `opened` (the onboarding site checked it) →
+`submitted` (its order was sent) → `enrolled`, `partial` or `refused` (the
+order's result). Also `revoked`, `expired` (past `expires_at` while still
+open) and `locked` (five failed onboarding checks). Each invitation also
+shows `console`, `created_by`, `written_at` (the satellite), `opened_at`,
+`failed_checks`, `receipt` (its order) and `dmz_student_id` once the student
+is known.
+

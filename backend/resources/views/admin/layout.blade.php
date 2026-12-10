@@ -69,6 +69,7 @@
     <a href="{{ route('admin.consoles') }}" class="{{ request()->routeIs('admin.consoles*') ? 'on' : '' }}">Consoles</a>
     <a href="{{ route('admin.satellites') }}" class="{{ request()->routeIs('admin.satellites') ? 'on' : '' }}">Satellites</a>
     <a href="{{ route('admin.enrollments') }}" class="{{ request()->routeIs('admin.enrollments') ? 'on' : '' }}">Enrollments</a>
+    <a href="{{ route('admin.invitations') }}" class="{{ request()->routeIs('admin.invitations') ? 'on' : '' }}">Invitations &amp; groups</a>
     <a href="{{ route('admin.reviews') }}" class="{{ request()->routeIs('admin.reviews') ? 'on' : '' }}">Reports to review</a>
     @php($alertsToAnswer = \App\Models\Alert::where('status', 'open')->whereNotNull('level')->whereNull('answered_at')->count())
     <a href="{{ route('admin.alerts') }}" class="{{ request()->routeIs('admin.alerts*') ? 'on' : '' }}">Alerts{!! $alertsToAnswer ? ' <span class="pill bad">'.$alertsToAnswer.'</span>' : '' !!}</a>

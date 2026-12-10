@@ -4,6 +4,8 @@ namespace App\Services\Relay;
 
 use App\Jobs\ProjectEvents;
 use App\Models\EnrollmentRequest;
+use App\Models\Group;
+use App\Models\GroupSeat;
 use App\Models\Person;
 use App\Models\PersonContact;
 use App\Models\Question;
@@ -13,6 +15,7 @@ use App\Models\ReportEvent;
 use App\Models\School;
 use App\Models\SchoolStudent;
 use App\Services\Enroll\Catalogs;
+use App\Services\Enroll\Invitations;
 use App\Services\Feed;
 use App\Services\Purge;
 use App\Support\Normalize;
@@ -31,7 +34,7 @@ class SatelliteIntake
     /** @var array<string, School> */
     private array $schools = [];
 
-    public function __construct(private Feed $feed, private Purge $purge, private Catalogs $catalogs) {}
+    public function __construct(private Feed $feed, private Purge $purge, private Catalogs $catalogs, private Invitations $invitations) {}
 
     /** @return array{applied: int, events: int} */
     public function apply(array $items): array
@@ -47,6 +50,8 @@ class SatelliteIntake
                     'catalog' => $this->catalogs->store($this->school($item['school']), $item['data']),
                     'enrollment_update' => $this->enrollmentUpdate($item),
                     'report' => $this->report($item),
+                    'invitation' => $this->invitations->fromSun($item['data']),
+                    'group_link' => $this->groupLink($item),
                     'event' => (function () use ($item, &$project, &$events) {
                         $school = $this->school($item['school']);
                         $events += DB::table('events')->insertOrIgnore([
@@ -89,6 +94,7 @@ class SatelliteIntake
             'at_school_at' => $r->at_school_at ?? (in_array($status, ['at_school', 'completed', 'partial'], true) ? now() : null),
             'completed_at' => $r->completed_at ?? (in_array($status, EnrollmentRequest::FINISHED, true) ? now() : null),
         ])->save();
+        Invitations::orderUpdated($r->invitation_uid, $status);
     }
 
     /** A report as the Sun holds it, with its steps (stage 7). */
@@ -113,6 +119,24 @@ class SatelliteIntake
             if ($event->sent_at === null) {
                 $event->update(['sent_at' => now()]); // our own step, seen back from the Sun
             }
+        }
+    }
+
+    /** The Sun linked a NexusLMS group to a company (round 5, decision 94). */
+    private function groupLink(array $item): void
+    {
+        $school = $this->school($item['school']);
+        // The whole group comes along: a company satellite may never have had it before the link.
+        $group = Group::updateOrCreate(['school_id' => $school->id, 'lms_group_id' => $item['lms_group_id']], [
+            'name' => $item['name'] ?? 'Group '.$item['lms_group_id'], 'company_id' => $item['company_id'], 'company_source' => 'dmz',
+            'sharing' => $item['sharing'] ?? null, 'status' => $item['status'] ?? 'active', 'managers' => $item['managers'] ?? null,
+        ]);
+        foreach ($item['seats'] ?? [] as $seat) {
+            GroupSeat::updateOrCreate(['group_id' => $group->id, 'lms_course_id' => $seat['lms_course_id']], [
+                'school_id' => $school->id, 'course_code' => $seat['course_code'] ?? null, 'course_title' => $seat['course_title'] ?? null,
+                'total' => $seat['total'], 'used' => $seat['used'], 'remaining' => $seat['remaining'],
+                'counted_at' => isset($seat['counted_at']) ? Carbon::parse($seat['counted_at']) : null,
+            ]);
         }
     }
 

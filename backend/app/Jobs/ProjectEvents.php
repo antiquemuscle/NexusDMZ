@@ -7,6 +7,7 @@ use App\Models\Enrollment;
 use App\Models\Event;
 use App\Models\Group;
 use App\Models\GroupMembership;
+use App\Models\GroupSeat;
 use App\Models\Person;
 use App\Services\Feed;
 use Illuminate\Bus\Queueable;
@@ -56,18 +57,45 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
     private function project(Event $event): ?string
     {
         $p = $event->payload;
+        $at = Carbon::parse($event->occurred_at);
+        // Round 5 (decision 93): a group's status and seats, with no student.
+        if ($event->type === 'group.updated' || $event->type === 'group.seats') {
+            $group = Group::firstOrNew(['school_id' => $event->school_id, 'lms_group_id' => $p['lms_group_id']]);
+            if ($event->type === 'group.updated') {
+                $group->fill(['name' => $p['group_name'], 'sharing' => $p['sharing'] ?? null, 'status' => $p['status'], 'managers' => $p['managers'] ?? null]);
+                if ($group->company_source !== 'dmz') { // a link made at the Sun stays (decision 94)
+                    $group->company_id = $p['company_id'] ?? null;
+                }
+                $group->save();
+
+                return null;
+            }
+            if (! $group->exists) {
+                $group->fill(['name' => 'Group '.$p['lms_group_id']])->save();
+            }
+            $seat = GroupSeat::firstOrNew(['group_id' => $group->id, 'lms_course_id' => $p['lms_course_id']]);
+            if ($seat->counted_at && $seat->counted_at->gt($at)) {
+                return null; // an older count arriving late
+            }
+            $seat->fill([
+                'school_id' => $event->school_id, 'course_code' => $p['course_code'] ?? null, 'course_title' => $p['course_title'] ?? null,
+                'total' => $p['total'], 'used' => $p['used'], 'remaining' => $p['remaining'], 'counted_at' => $at,
+            ])->save();
+
+            return null;
+        }
         $person = Person::where('dmz_id', $p['dmz_student_id'] ?? '')->first();
         if (! $person) {
             return 'unknown_student';
         }
-        $at = Carbon::parse($event->occurred_at);
-
         switch ($event->type) {
             case 'group.joined':
-                $group = Group::updateOrCreate(
-                    ['school_id' => $event->school_id, 'lms_group_id' => $p['lms_group_id']],
-                    ['name' => $p['group_name'], 'company_id' => $p['company_id'] ?? null],
-                );
+                $group = Group::firstOrNew(['school_id' => $event->school_id, 'lms_group_id' => $p['lms_group_id']]);
+                $group->name = $p['group_name'];
+                if ($group->company_source !== 'dmz') { // a link made at the Sun stays (decision 94)
+                    $group->company_id = $p['company_id'] ?? null;
+                }
+                $group->save();
                 // A student is in one group at a time (NexusLMS Groups): joining closes the last one.
                 GroupMembership::where('school_id', $event->school_id)->where('person_id', $person->id)->whereNull('left_at')
                     ->where('group_id', '!=', $group->id)->update(['left_at' => $at]);
@@ -95,6 +123,7 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                         'course_code' => $p['course_code'] ?? null,
                         'course_title' => $p['course_title'] ?? null,
                         'company_id' => $p['company_id'] ?? null,
+                        'lms_group_id' => $p['lms_group_id'] ?? null,
                         'status' => $p['status'],
                         'enrolled_at' => $p['enrolled_at'] ?? $at,
                         'expires_at' => $p['expires_at'] ?? null,

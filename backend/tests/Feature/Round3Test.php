@@ -93,7 +93,10 @@ class Round3Test extends IntakeTestCase
         $receipt = $r->json('receipt');
         $this->assertNotNull($r->json('check_again_after'));
         $codes = array_map(fn ($l) => $l['code'] ?? $l['status'], $r->json('lines'));
-        $this->assertSame(['accepted', 'course_not_published', 'unknown_course', 'unknown_company', 'invalid_value'], $codes);
+        // Round 5: company IDs come from LEXaiNOVA, so a course line takes any; seat lines still need the company's group.
+        $this->assertSame(['accepted', 'course_not_published', 'unknown_course', 'accepted', 'invalid_value'], $codes);
+        $this->enroll('POST', '/v1/enroll/orders', $this->order('k1s', [$this->line(['type' => 'group_seats', 'quantity' => 5, 'company_id' => 'NOPE'])]))
+            ->assertStatus(202)->assertJsonPath('lines.0.code', 'unknown_company');
 
         // The same body again: the same receipt. A different body: a conflict.
         $this->enroll('POST', '/v1/enroll/orders', $this->order('k1', [$this->line(), $this->line(['course_id' => 3]), $this->line(['course_id' => 99]), $this->line(['company_id' => 'NOPE']), $this->line(['profile' => ['ssn' => self::SSN, 'dob' => 'yesterday']])]))

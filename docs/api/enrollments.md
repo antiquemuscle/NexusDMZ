@@ -50,6 +50,7 @@ and replaced on the satellite's **Platforms** page.
 | `GET /v1/enroll/catalog` | The schools you may enroll into: courses, packages, companies and the student fields each school needs. |
 | `POST /v1/enroll/orders` | Send an enrollment. Answers at once with a receipt. |
 | `GET /v1/enroll/orders/{idempotency_key}` | The enrollment's status and, once back, its result. |
+| `POST /v1/enroll/invitations/verify` | Round 5: check that the student holds an invitation, and read it (section 12). |
 
 All bodies are JSON (`Content-Type: application/json`,
 `Accept: application/json`). Times are UTC, ISO 8601 with `Z`.
@@ -280,7 +281,7 @@ login per school, the same email address).
 
 Line `refused` codes: `unknown_school`, `school_not_allowed`,
 `unknown_course`, `course_not_published`, `missing_field` (`key`),
-`invalid_value` (`key`, reason), `unknown_company` (`INDEPENDENT` is never unknown), and from the school
+`invalid_value` (`key`, reason), `unknown_company` (seat lines only since round 5; `INDEPENDENT` is never unknown), `not_invited` (round 5: the line is not one its invitation names, or is for another email), and from the school
 itself `school_refused` (with its message).
 
 ## 9. Example (Python)
@@ -481,3 +482,57 @@ above. From its review and NexusLMS `intent/32` decisions 76–80:
     onboarding or at the range) and Harkins' practical courses are open in
     the range training proposal (`docs/rangeschool/` in NexusLMS); decision
     5's note stays until that is settled.
+
+## 12. Invitations (round 5, 2026-12-10)
+
+A LEXaiNOVA console writes an **invitation** to the satellite when it
+emails a student about an enrollment. **The invitation ID is the EAN.** It
+carries the company ID, the student's name and email, the courses (school
+ID, type, course ID) and any non-sensitive values from the schools'
+student dashboard fields, to pre-fill your form. The console decides how
+long it lives and may revoke it. The Sun keeps every invitation and passes
+it to each satellite carrying its schools, so you can redeem it through
+another satellite too (after that satellite's next push).
+
+### 12.1 Check the invitation: `POST /v1/enroll/invitations/verify`
+
+Send it **before showing any pre-filled value**, after your own email code
+check. The body never goes in a URL.
+
+```json
+{ "invitation_id": "LNS-2026-8K4M-9X2P", "email": "dana.test@example.test", "last_name": "Test" }
+```
+
+| Answer | Meaning |
+|---|---|
+| `200` | It matches. The body is the invitation: `invitation_id`, `status`, `company_id`, `email`, `first_name`, `last_name`, `lines`, `values`, `expires_at`, and `student.returning` (true when the DMZ already knows this email). The first check marks it `opened`. |
+| `404 not_found` | No such invitation, **or the email or last name don't match** (the answer never says which). Each mismatch counts. |
+| `423 locked` | Five failed checks: the invitation is locked. The console must write a new one. |
+| `410 revoked` / `410 expired` | The console revoked it, or its time ran out. |
+| `403 school_not_allowed` | Your key may not enroll into every school it names. |
+
+### 12.2 Send the order with the invitation
+
+Add `"invitation_id"` to the order (section 5.2). Use the EAN as
+`order_id` and `idempotency_key`, as before.
+
+- Every line must be one the invitation names (same school, type and
+  course) and for the invitation's email; any other line is refused with
+  `not_invited`.
+- Lines take the invitation's company; a `company_id` you send is replaced.
+- An unknown or unusable invitation refuses the whole order:
+  `422 unknown_invitation`, or `422 invitation_not_usable` with its `status`.
+- Sensitive values (SSN, driver license number) are never in an
+  invitation: the student gives them on your form, in the order, as today.
+
+The invitation then follows the order: `submitted`, and once the result is
+back `enrolled`, `partial` or `refused`. Look the order up as in section 6.
+
+### 12.3 Company IDs
+
+Since round 5, company IDs come from LEXaiNOVA and need no matching group in
+NexusLMS. A course or package line takes any company ID; only
+`group_seats` lines still need the company's group at the school
+(`unknown_company`). NexusLMS records the company with the enrollment and
+places the student in no NexusLMS group.
+

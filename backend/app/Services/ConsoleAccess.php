@@ -102,6 +102,26 @@ class ConsoleAccess
         return $this->questionSchools() !== [];
     }
 
+    /**
+     * Whether this request covers a school and company (null = an
+     * independent student): some scope has the school (or every school)
+     * and the company (or every company), and the user's rule, if any,
+     * lists the company. Used for invitations (round 5).
+     */
+    public function allows(int $schoolId, ?string $companyId): bool
+    {
+        $scoped = $this->scopes->contains(fn ($s) => ($s->school_id === null || (int) $s->school_id === $schoolId)
+            && ($s->company_id === null || $s->company_id === $companyId));
+        if (! $scoped) {
+            return false;
+        }
+        if ($this->rule && $this->rule->companies !== null) {
+            return $companyId !== null && in_array($companyId, $this->rule->companies, true);
+        }
+
+        return true;
+    }
+
     /** Companies this request may know about; null = all of them. @return list<string>|null */
     public function companyIds(): ?array
     {

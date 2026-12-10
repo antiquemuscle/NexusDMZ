@@ -50,6 +50,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/satellites', [SatelliteController::class, 'index'])->name('satellites');
         Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('enrollments');
         Route::get('/reviews', [EnrollmentController::class, 'reviews'])->name('reviews');
+        Route::get('/invitations', [EnrollmentController::class, 'invitations'])->name('invitations');
         Route::get('/alerts', [AlertController::class, 'index'])->name('alerts');
         Route::get('/alerts/{uid}', [AlertController::class, 'show'])->name('alerts.show');
         Route::post('/alerts/{uid}', [AlertController::class, 'answer']);

@@ -27,12 +27,31 @@ final class EventTypes
             'group.left' => $student + [
                 'lms_group_id' => ['required', 'integer'],
             ],
+            // Round 5 (decision 93): a group's own status and its seats; no student.
+            'group.updated' => [
+                'lms_group_id' => ['required', 'integer'],
+                'group_name' => ['required', 'string', 'max:255'],
+                'company_id' => ['nullable', 'string', 'max:64'],
+                'sharing' => ['nullable', 'string', 'max:20'],
+                'status' => ['required', 'in:active,removed'],
+                'managers' => ['nullable', 'integer', 'min:0'],
+            ],
+            'group.seats' => [
+                'lms_group_id' => ['required', 'integer'],
+                'lms_course_id' => ['required', 'integer'],
+                'course_code' => ['nullable', 'string', 'max:255'],
+                'course_title' => ['nullable', 'string', 'max:255'],
+                'total' => ['required', 'integer'],
+                'used' => ['required', 'integer', 'min:0'],
+                'remaining' => ['required', 'integer'],
+            ],
             'enrollment.created' => $student + [
                 'lms_enrollment_id' => ['required', 'integer'],
                 'lms_course_id' => ['required', 'integer'],
                 'course_code' => ['nullable', 'string', 'max:255'],
                 'course_title' => ['nullable', 'string', 'max:255'],
                 'company_id' => ['nullable', 'string', 'max:64'],
+                'lms_group_id' => ['nullable', 'integer'],
                 'status' => ['required', 'string', 'max:30'],
                 'enrolled_at' => ['nullable', 'date'],
                 'expires_at' => ['nullable', 'date'],

@@ -8,6 +8,8 @@ use App\Models\ConsoleScope;
 use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
+use App\Models\Group;
+use App\Models\GroupSeat;
 use App\Models\Person;
 use App\Models\Platform;
 use App\Models\PlatformKey;
@@ -376,3 +378,34 @@ Schedule::command('dmz:alerts:check')->hourly()->withoutOverlapping();
 
 // Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();
+
+// Round 5 (intent/32 decisions 83, 94): company links at the Sun, and which consoles may write invitations.
+Artisan::command('dmz:group:company {school : school ID (uid)} {lms_group_id} {company : a company ID, or "none"}', function (string $school, int $lms_group_id, string $company, Feed $feed) {
+    $s = School::where('uid', $school)->firstOrFail();
+    $group = Group::where('school_id', $s->id)->where('lms_group_id', $lms_group_id)->first();
+    if (! $group) {
+        $this->error("No group {$lms_group_id} from {$s->name} yet (it arrives with NexusLMS's group events).");
+
+        return 1;
+    }
+    $value = $company === 'none' ? null : $company;
+    $before = $group->company_id;
+    $group->update(['company_id' => $value, 'company_source' => 'dmz']);
+    $seats = GroupSeat::where('group_id', $group->id)->orderBy('lms_course_id')->get()
+        ->map(fn ($r) => $r->only(['lms_course_id', 'course_code', 'course_title', 'total', 'used', 'remaining']) + ['counted_at' => $r->counted_at?->toIso8601ZuluString()])->all();
+    $feed->append($s->id, 'group.linked', null, $value, [
+        'lms_group_id' => (int) $group->lms_group_id, 'company_id' => $value, 'name' => $group->name,
+        'sharing' => $group->sharing, 'status' => $group->status, 'managers' => $group->managers, 'seats' => $seats,
+    ], now());
+    AuditEntry::record('group_company_linked', "group {$group->lms_group_id} at {$s->uid}", ['before' => $before, 'after' => $value]);
+    $this->info("{$group->name} at {$s->name}: ".($value ? "company {$value}" : 'no company').'. Satellites hear on their next push.');
+})->purpose('On the Sun: link a NexusLMS group to a company (round 5, decision 94)');
+
+Artisan::command('dmz:console:invites {console : name or id} {--off}', function (string $console) {
+    $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
+    $c->update(['invites' => ! $this->option('off')]);
+    AuditEntry::record('console_invites', "console {$c->name}", ['invites' => $c->invites]);
+    $this->info($c->invites
+        ? "{$c->name} may write invitations, for its users whose access rule allows them (the console sets that)."
+        : "{$c->name} may no longer write invitations.");
+})->purpose('Let a console write invitations (round 5, decision 83)');
