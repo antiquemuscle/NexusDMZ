@@ -21,6 +21,7 @@ use App\Services\Keys;
 use App\Services\Relay\Handup;
 use App\Services\Relay\SunPush;
 use App\Support\Signature;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -259,6 +260,37 @@ class Round6Test extends IntakeTestCase
         });
         app(SunPush::class)->push($satellite);
         $this->assertContains('invitation:LNS-2026-SUN-0001', $sent);
+    }
+
+    /** Through the real satellite endpoint, not a fake: every kind the Sun pushes is taken. */
+    public function test_a_satellite_takes_the_suns_invitations_group_links_and_company_links(): void
+    {
+        $this->group('LMSCO');
+        $this->asConsole('POST', '/v1/console/invitations?as=seats@example.test', ['format_version' => '1', 'invitation_id' => 'LNS-2026-SUN-0002', 'company_id' => 'GWFS',
+            'email' => 'test.student@example.test', 'first_name' => 'Test', 'last_name' => 'Student',
+            'lines' => [['school_id' => $this->school->uid, 'type' => 'course', 'course_id' => 2, 'lms_group_id' => 7]], 'parts' => ['program' => 'X']])->assertCreated();
+        $this->asConsole('POST', '/v1/console/company-links?as=seats@example.test', ['format_version' => '1', 'kind' => 'group', 'school_id' => $this->school->uid, 'lms_group_id' => 7, 'company_id' => 'GWFS'])->assertCreated();
+        $satellite = Satellite::create(['name' => 'testdmz', 'url' => 'https://sat.example', 'key_id' => 'sun_k', 'secret' => Crypt::encryptString(str_repeat('s', 48))]);
+        $batches = [];
+        Http::fake(function ($r) use (&$batches) {
+            $batches[] = $r->body();
+
+            return Http::response(['applied' => 1]);
+        });
+        $this->assertNull(app(SunPush::class)->push($satellite)['error']);
+        $kinds = collect($batches)->flatMap(fn ($b) => array_column(json_decode($b, true)['items'], 'kind'))->unique()->values()->all();
+        foreach (['invitation', 'group_link', 'company_link'] as $kind) {
+            $this->assertContains($kind, $kinds);
+        }
+
+        Artisan::call('migrate:fresh');
+        SunKey::create(['key_id' => 'sun_k', 'secret' => Crypt::encryptString(str_repeat('s', 48))]);
+        foreach ($batches as $body) {
+            $this->signed('POST', '/v1/sun/batch', json_decode($body, true), 'sun_k', str_repeat('s', 48))->assertOk();
+        }
+        $this->assertSame(['program' => 'X'], Invitation::sole()->parts);
+        $this->assertSame(['GWFS', 'dmz'], [Group::sole()->company_id, Group::sole()->company_source]);
+        $this->assertSame('GWFS', CompanyLink::sole()->company_id);
     }
 
     public function test_the_admin_page_shows_seats_and_links(): void

@@ -16,10 +16,11 @@ class SunController
         $data = $request->validate([
             'format_version' => ['required', 'in:1'],
             'items' => ['present', 'array', 'max:500'],
-            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report'],
+            // Round 5: invitation, group_link; round 6: company_link (found missing in the round 6 live test: one refused kind stopped every push).
+            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report,invitation,group_link,company_link'],
             'items.*.dmz_id' => ['required_if:items.*.kind,student,purge', 'string', 'max:30'],
-            'items.*.school' => ['required_if:items.*.kind,event,question,catalog', 'nullable', 'array'],
-            'items.*.data' => ['required_if:items.*.kind,catalog', 'array'],
+            'items.*.school' => ['required_if:items.*.kind,event,question,catalog,group_link', 'nullable', 'array'],
+            'items.*.data' => ['required_if:items.*.kind,catalog,invitation,company_link', 'array'],
             'items.*.receipt' => ['required_if:items.*.kind,enrollment_update', 'string', 'max:40'],
             'items.*.status' => ['required_if:items.*.kind,enrollment_update,report', 'string', 'max:20'],
             'items.*.lines' => ['array'],
