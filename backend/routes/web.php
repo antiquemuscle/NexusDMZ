@@ -60,9 +60,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);
         Route::get('/audit', [AuditController::class, 'index'])->name('audit');
         Route::get('/levels', [LevelController::class, 'index'])->name('levels');
-        Route::post('/levels', [LevelController::class, 'store']);
-        Route::post('/levels/{code}', [LevelController::class, 'update']);
-        Route::post('/levels-admins/{user}', [LevelController::class, 'adminLevel']);
+        Route::post('/levels', [LevelController::class, 'save']);
+        Route::post('/levels/add', [LevelController::class, 'store']);
         Route::get('/password', [PasswordController::class, 'showChange'])->name('password');
         Route::post('/password', [PasswordController::class, 'change'])->middleware('throttle:10,1')->name('password.change');
     });

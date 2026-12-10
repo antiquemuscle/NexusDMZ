@@ -171,7 +171,7 @@ class BacklogAlerts
             return 1;
         }
         // Admins whose level reads and answers alerts (user, 2026-12-10).
-        $to = User::all()->filter(fn (User $u) => $u->allows('sun.alerts') && ! $u->isAuditor())->pluck('email')->values()->all();
+        $to = User::all()->filter(fn (User $u) => $u->allows('sun.alerts.change'))->pluck('email')->values()->all();
         foreach ($to as $email) {
             try {
                 Mail::to($email)->send(new BacklogAlertMail($alert, $type, $body));

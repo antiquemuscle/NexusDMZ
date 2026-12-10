@@ -21,7 +21,7 @@
     <p class="muted">No messages yet: under {{ \App\Services\BacklogAlerts::WARN_DAYS }} days.</p>
   @endforelse
 </div>
-@if ($alert->status === 'open' && ! auth()->user()->isAuditor())
+@if ($alert->status === 'open' && auth()->user()->allows('sun.alerts.change'))
 <h2>Answer</h2>
 <form method="post" action="{{ route('admin.alerts.show', $alert->uid) }}" class="card">
   @csrf

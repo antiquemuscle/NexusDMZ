@@ -17,25 +17,53 @@ class Level extends Model
 
     public const DOMAINS = ['CLIENT' => 'Client', 'AUX_INSTRUCTOR' => 'Auxiliary instructor', 'EXEC_OPS' => 'Executive / operations'];
 
-    /** Every task a level can hold. Sun tasks gate the DMZ's admin pages; console tasks gate the console API. */
-    public const TASKS = [
-        'sun.overview' => ['DMZ admin', 'Overview and oversight'],
-        'sun.reports' => ['DMZ admin', 'Reports and exports'],
-        'sun.schools' => ['DMZ admin', 'Schools and school keys'],
-        'sun.consoles' => ['DMZ admin', 'Consoles, console keys and scopes'],
-        'sun.satellites' => ['DMZ admin', 'Sun and satellites, heartbeat'],
-        'sun.enrollments' => ['DMZ admin', 'Enrollments, invitations and groups, reports to review'],
-        'sun.alerts' => ['DMZ admin', 'Alerts (read and answer)'],
-        'sun.students' => ['DMZ admin', 'Students (look up)'],
-        'sun.purge' => ['DMZ admin', 'Students (purge)'],
-        'sun.audit' => ['DMZ admin', 'Audit log'],
-        'sun.levels' => ['DMZ admin', 'Levels and admins (Sun only)'],
-        'console.questions' => ['Console', 'See question statistics'],
-        'console.reports' => ['Console', 'Review reports'],
-        'console.invitations' => ['Console', 'Write invitations'],
-        'console.seats' => ['Console', 'Issue and revoke seats'],
-        'console.links' => ['Console', 'Link companies'],
+    /**
+     * The DMZ's admin areas (user, 2026-12-10: the DMZ admin decides from a
+     * dashboard what each level can see and change). Each area is None, See
+     * or Change; "see" is the task itself, "change" is the task + ".change".
+     * Areas that hold only reads have no Change.
+     */
+    public const AREAS = [
+        'sun.overview' => ['Overview and oversight', false],
+        'sun.reports' => ['Reports and exports', false],
+        'sun.enrollments' => ['Enrollments, invitations and groups, reports to review', false],
+        'sun.schools' => ['Schools and school keys', true],
+        'sun.consoles' => ['Consoles, console keys and scopes', true],
+        'sun.satellites' => ['Sun and satellites (heartbeat)', true],
+        'sun.alerts' => ['Alerts (Change = answer them)', true],
+        'sun.students' => ['Students (Change = purge)', true],
+        'sun.audit' => ['Audit log', false],
+        'sun.levels' => ['Levels and admins (this dashboard)', true],
     ];
+
+    /** What a console user at the level may do through the console API. */
+    public const CONSOLE = [
+        'console.questions' => 'See question statistics',
+        'console.reports' => 'Review reports',
+        'console.invitations' => 'Write invitations',
+        'console.seats' => 'Issue and revoke seats',
+        'console.links' => 'Link companies',
+    ];
+
+    /** Every task a level can hold. */
+    public static function allTasks(): array
+    {
+        $tasks = [];
+        foreach (self::AREAS as $area => [, $changes]) {
+            $tasks[] = $area;
+            if ($changes) {
+                $tasks[] = "{$area}.change";
+            }
+        }
+
+        return array_merge($tasks, array_keys(self::CONSOLE));
+    }
+
+    /** none | see | change for one area. */
+    public function mode(string $area): string
+    {
+        return $this->allows("{$area}.change") ? 'change' : ($this->allows($area) ? 'see' : 'none');
+    }
 
     protected function casts(): array
     {
@@ -44,7 +72,11 @@ class Level extends Model
 
     protected static function booted(): void
     {
-        static::saving(fn (Level $l) => $l->seq = Seq::next()); // pushed to satellites with the next push
+        static::saving(function (Level $l) {
+            $l->seq = Seq::next(); // pushed to satellites with the next push
+            // Read-only: the level changes nothing on the DMZ (it follows from the areas).
+            $l->read_only = ! collect($l->tasks ?? [])->contains(fn ($t) => str_ends_with($t, '.change'));
+        });
     }
 
     public function allows(string $task): bool

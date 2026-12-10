@@ -10,6 +10,7 @@ use App\Models\Level;
 use App\Models\SunKey;
 use App\Models\User;
 use App\Services\Keys;
+use App\Services\Relay\Heartbeat;
 use App\Support\Signature;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Testing\TestResponse;
@@ -25,8 +26,10 @@ class LevelsTest extends IntakeTestCase
     public function test_seven_tiers_in_order_with_exec_and_ops_split(): void
     {
         $this->assertSame(['C-L1', 'C-L2', 'C-L3', 'C-L4', 'AUX-INST', 'OPS', 'EXEC'], Level::orderBy('rank')->pluck('code')->all());
-        $this->assertTrue(Level::byCode('EXEC')->allows('sun.levels'));
-        $this->assertFalse(Level::byCode('OPS')->allows('sun.levels'));
+        $this->assertSame('change', Level::byCode('EXEC')->mode('sun.levels'));
+        $this->assertSame('none', Level::byCode('OPS')->mode('sun.levels'));
+        $this->assertSame('change', Level::byCode('OPS')->mode('sun.students'), 'purge became Change on Students');
+        $this->assertSame('see', Level::byCode('C-L2')->mode('sun.students'));
         $this->assertTrue(Level::byCode('C-L2')->read_only);
     }
 
@@ -50,34 +53,64 @@ class LevelsTest extends IntakeTestCase
         $this->post('/admin/schools', ['uid' => '01abcdefghjkmnpqrstvwxyz09', 'name' => 'X'])->assertForbidden();
     }
 
-    public function test_the_sun_sets_levels_and_admins_and_every_change_is_audited(): void
+    /** The whole dashboard as it was loaded, with some changes. */
+    private function form(array $changes = []): array
+    {
+        $levels = [];
+        foreach (Level::orderBy('rank')->get() as $l) {
+            $levels[$l->code] = ['name' => $l->name, 'persona' => $l->persona, 'scope' => $l->scope, 'domain' => $l->domain,
+                'areas' => collect(Level::AREAS)->keys()->mapWithKeys(fn ($a) => [$a => $l->mode($a)])->all(),
+                'console' => array_values(array_intersect($l->tasks, array_keys(Level::CONSOLE)))];
+        }
+
+        return array_replace_recursive(['levels' => $levels, 'warning' => 20, 'critical' => 240], $changes);
+    }
+
+    public function test_the_dmz_admin_sets_what_each_level_sees_and_changes_from_the_dashboard(): void
     {
         $exec = $this->admin('EXEC', 'exec@example.test');
         $ops = $this->admin('OPS', 'ops@example.test');
         $this->actingAs($exec);
-        $this->get('/admin/levels')->assertOk()->assertSee('Corporate Sponsor')->assertSee('Save C-L4');
+        $this->get('/admin/levels')->assertOk()->assertSee('Corporate Sponsor')->assertSee('What each level can see and change')->assertSee('Heartbeat');
 
-        $seq = Level::byCode('C-L3')->seq;
-        $this->post('/admin/levels/C-L3', ['name' => 'Client Tier 3', 'persona' => 'Group Manager', 'domain' => 'CLIENT', 'scope' => 'Assigned groups',
-            'read_only' => 0, 'tasks' => ['console.seats', 'console.links']])->assertRedirect();
-        $l3 = Level::byCode('C-L3');
-        $this->assertSame(['console.seats', 'console.links'], $l3->tasks);
-        $this->assertGreaterThan($seq, $l3->seq, 'pushed to satellites with the next push');
-        $this->assertTrue(AuditEntry::where('action', 'level_changed')->where('subject', 'level C-L3')->exists());
+        // OPS may see schools but no longer change them; C-L3's console tasks change.
+        $seq = Level::byCode('OPS')->seq;
+        $form = $this->form(['levels' => ['OPS' => ['areas' => ['sun.schools' => 'see']], 'C-L3' => ['console' => ['console.seats', 'console.links']]], 'admins' => [$ops->id => 'OPS']]);
+        $form['levels']['C-L3']['console'] = ['console.seats', 'console.links'];
+        $this->post('/admin/levels', $form)->assertRedirect()->assertSessionHas('status');
+        $this->assertSame('see', Level::byCode('OPS')->mode('sun.schools'));
+        $this->assertGreaterThan($seq, Level::byCode('OPS')->seq, 'pushed to satellites with the next push');
+        $this->assertSame(['console.seats', 'console.links'], Level::byCode('C-L3')->tasks);
+        $this->assertSame(2, AuditEntry::where('action', 'level_changed')->count(), 'only the levels that changed');
 
-        // Nobody locks themselves out, or changes their own level.
-        $this->post('/admin/levels/EXEC', ['name' => 'Executive Director', 'domain' => 'EXEC_OPS', 'tasks' => ['sun.overview']])->assertSessionHasErrors('tasks');
-        $this->post("/admin/levels-admins/{$exec->id}", ['level' => 'OPS'])->assertSessionHasErrors('level');
-        $this->post("/admin/levels-admins/{$ops->id}", ['level' => 'C-L2'])->assertRedirect();
-        $this->assertSame('C-L2', $ops->fresh()->level);
+        $this->flushSession();
+        $this->actingAs($ops);
+        $this->get('/admin/schools')->assertOk()->assertDontSee('Connect a school');
+        $this->post('/admin/schools', ['uid' => '01abcdefghjkmnpqrstvwxyz09', 'name' => 'X'])->assertForbidden();
+        $this->get('/admin/levels')->assertForbidden();
 
-        $this->post('/admin/levels', ['code' => 'C-L5', 'name' => 'Client Tier 5', 'domain' => 'CLIENT'])->assertRedirect();
+        // Nobody locks the dashboard away from themselves, or changes their own level.
+        $this->flushSession();
+        $this->actingAs($exec);
+        $this->post('/admin/levels', $this->form(['levels' => ['EXEC' => ['areas' => ['sun.levels' => 'see']]]]))->assertSessionHasErrors('levels');
+        $this->post('/admin/levels', $this->form(['admins' => [$exec->id => 'OPS', $ops->id => 'C-L2']]))->assertRedirect();
+        $this->assertSame(['EXEC', 'C-L2'], [$exec->fresh()->level, $ops->fresh()->level]);
+
+        // Heartbeat thresholds on the same dashboard.
+        $this->post('/admin/levels', $this->form(['warning' => 8, 'critical' => 4]))->assertSessionHasErrors('critical');
+        $this->post('/admin/levels', $this->form(['warning' => 8, 'critical' => 120]))->assertRedirect();
+        $this->assertSame(['warning' => 8, 'critical' => 120], Heartbeat::thresholds());
+
+        $this->post('/admin/levels/add', ['code' => 'C-L5', 'name' => 'Client Tier 5', 'domain' => 'CLIENT'])->assertRedirect();
         $this->assertSame([], Level::byCode('C-L5')->tasks);
 
-        // On a satellite the levels are the Sun's: shown, not edited; the Sun's copy arrives with the push.
+        // On a satellite the levels are the Sun's: shown, not changed; admins' levels are still set here.
         SunKey::create(['key_id' => 'sunk_test', 'secret' => Crypt::encryptString(str_repeat('k', 48))]);
-        $this->get('/admin/levels')->assertOk()->assertDontSee('Save C-L4');
-        $this->post('/admin/levels/C-L3', ['name' => 'X', 'domain' => 'CLIENT', 'tasks' => []])->assertForbidden();
+        $this->get('/admin/levels')->assertOk()->assertDontSee('name="levels[C-L4][name]"', false)->assertDontSee('id="heartbeat"', false);
+        $this->post('/admin/levels', $this->form(['levels' => ['C-L3' => ['console' => []]], 'admins' => [$ops->id => 'C-L1']]))->assertRedirect();
+        $this->assertSame(['console.seats', 'console.links'], Level::byCode('C-L3')->tasks, 'unchanged on a satellite');
+        $this->assertSame('C-L1', $ops->fresh()->level);
+        $l3 = Level::byCode('C-L3');
         Level::fromSun(Level::state($l3->fill(['tasks' => ['console.reports']])));
         $this->assertSame(['console.reports'], Level::byCode('C-L3')->tasks);
     }

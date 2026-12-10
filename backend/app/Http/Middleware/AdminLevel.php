@@ -33,30 +33,28 @@ class AdminLevel
         if (in_array($first, self::OPEN, true)) {
             return null;
         }
-        if ($first === 'people' && $request->segment(4) === 'purge') {
-            return 'sun.purge';
-        }
         foreach (self::PAGES as [$path, $task]) {
             if ($path === $first) {
                 return $task;
             }
         }
 
-        return 'sun.levels'; // an admin page not listed here: the highest task until it is
+        return 'sun.levels'; // an admin page not listed here: the highest area until it is
     }
 
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
         if ($user && ($task = self::taskFor($request)) !== null) {
+            // Opening a page needs See on its area; any change needs Change (user, 2026-12-10).
+            if (! $request->isMethodSafe()) {
+                abort_unless($user->allows("{$task}.change"), 403, 'Your level can see this, not change it.');
+            }
             if (! $user->allows($task)) {
                 if ($request->segment(2) === null && ($first = self::firstPage($user))) {
                     return redirect()->route($first);
                 }
                 abort(403, 'Your level does not include this page.');
-            }
-            if ($user->isAuditor() && ! $request->isMethodSafe()) {
-                abort(403, 'Your level is read-only.');
             }
         }
 

@@ -133,7 +133,7 @@ Artisan::command('dmz:admin:invite {email} {name} {--level= : one of the levels 
     $user = User::firstOrNew(['email' => $email]);
     $user->name = $name;
     $user->level = $level ?? ($user->level ?: 'EXEC');
-    $user->role = Level::byCode($user->level)?->read_only ? 'auditor' : 'manager';
+    $user->role = Level::byCode($user->level)?->read_only ? 'auditor' : 'manager'; // the old column, kept in step
     if (! $user->exists) {
         $user->password = Hash::make(Str::password(40)); // never told to anyone
     }
