@@ -32,7 +32,9 @@ class AccessController extends ConsoleController
             'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
             'companies' => ['present', 'nullable', 'array', 'max:500'],
             'companies.*' => ['string', 'max:64', 'distinct'],
-            'see_questions' => ['required', 'boolean'],
+            'see_questions' => ['required_without:level', 'boolean'],
+            // User 2026-12-10: one of the Sun's levels; the level's console tasks then decide the switches.
+            'level' => ['sometimes', 'nullable', 'string', 'exists:levels,code'],
             // Round 3 decision 74: whether this user reviews reports (until DaVinci levels).
             'see_reports' => ['sometimes', 'boolean'],
             // Round 5 decision 83: whether this user may write invitations (the console must be allowed too).
@@ -49,7 +51,8 @@ class AccessController extends ConsoleController
         $before = AccessRule::where('user', mb_strtolower($user))->first();
         $rule = AccessRule::updateOrCreate(['user' => mb_strtolower($user)], [
             'companies' => $data['companies'] === null ? null : array_values($data['companies']),
-            'see_questions' => (bool) $data['see_questions'],
+            'level' => array_key_exists('level', $data) ? $data['level'] : $before?->level,
+            'see_questions' => (bool) ($data['see_questions'] ?? $before?->see_questions ?? false),
             'see_reports' => (bool) ($data['see_reports'] ?? $before?->see_reports ?? false),
             'invitations' => (bool) ($data['invitations'] ?? $before?->invitations ?? false),
             'seats' => (bool) ($data['seats'] ?? $before?->seats ?? false),
@@ -58,8 +61,8 @@ class AccessController extends ConsoleController
             'updated_by_user' => mb_strtolower($data['changed_by']),
         ]);
         AuditEntry::record('access_rule_saved', "user {$rule->user}", [
-            'before' => $before ? ['companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports, 'invitations' => $before->invitations, 'seats' => $before->seats, 'links' => $before->links] : null,
-            'after' => ['companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports, 'invitations' => $rule->invitations, 'seats' => $rule->seats, 'links' => $rule->links],
+            'before' => $before ? ['level' => $before->level, 'companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports, 'invitations' => $before->invitations, 'seats' => $before->seats, 'links' => $before->links] : null,
+            'after' => ['level' => $rule->level, 'companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports, 'invitations' => $rule->invitations, 'seats' => $rule->seats, 'links' => $rule->links],
         ], "console {$console->name} for {$rule->updated_by_user}");
 
         return $this->ok(['data' => ReadController::rule($rule)]);

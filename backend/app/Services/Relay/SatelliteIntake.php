@@ -5,6 +5,7 @@ namespace App\Services\Relay;
 use App\Jobs\ProjectEvents;
 use App\Models\Group;
 use App\Models\GroupSeat;
+use App\Models\Level;
 use App\Models\Person;
 use App\Models\PersonContact;
 use App\Models\Question;
@@ -51,6 +52,7 @@ class SatelliteIntake
                     'catalog' => $this->catalogs->store($this->school($item['school']), $item['data']),
                     'enrollment_update' => RequestUpdate::apply($item),
                     'company_link' => CompanyLinks::fromSun($item['data']),
+                    'level' => Level::fromSun($item['data']),
                     'report' => $this->report($item),
                     'invitation' => $this->invitations->fromSun($item['data']),
                     'group_link' => $this->groupLink($item),

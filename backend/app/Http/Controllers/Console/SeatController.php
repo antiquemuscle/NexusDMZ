@@ -31,7 +31,7 @@ class SeatController extends ConsoleController
         if (! $access->rule) {
             return $this->error('as_required', 403, ['message' => 'Name the console user (as) whose access rule allows seats.']);
         }
-        if (! $access->rule->seats) {
+        if (! $access->rule->allows('console.seats')) {
             return $this->error('seats_not_allowed', 403, ['user' => $access->rule->user]);
         }
 

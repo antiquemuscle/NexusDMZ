@@ -434,6 +434,29 @@ the rule or replaces it.
 - Emails are compared in lower case.
 - The answer is the saved rule.
 
+**Levels (2026-12-10).** A rule may name one of the Sun's admin levels
+instead of setting the switches one by one:
+
+```json
+{ "format_version": "1", "companies": ["HARBOR"], "level": "C-L3",
+  "changed_by": "admin@lexainova.example" }
+```
+
+- The seven levels, aligned with the DaVinci roles: `C-L1` Technician /
+  Client Admin, `C-L2` External Auditor / Regulator (read-only), `C-L3`
+  Group Manager, `C-L4` Corporate Sponsor, `AUX-INST` Instructors, `OPS`
+  Ops Admin, `EXEC` Executive Directors. The list is set on the Sun and
+  can grow.
+- With a level, the level's console tasks decide `see_questions`
+  (`console.questions`), `see_reports` (`console.reports`),
+  `invitations`, `seats` and `links`; switches sent with it are ignored.
+  Without a level (`"level": null` or never set) the switches work as
+  before, and `see_questions` is then required.
+- An unknown level code is `422 invalid`.
+- The saved rule shows `level` and the switches as they apply.
+- The console still enforces its own masking and step-up unmasking; the
+  level here decides only what the DMZ lets that user do.
+
 **`DELETE /v1/console/access/{user email}?changed_by=<admin email>`:**
 removes the rule. That user then gets `403 no_access_rule` on reads made
 with `as`.

@@ -34,7 +34,7 @@ class CompanyLinkController extends ConsoleController
         if (! $access->rule) {
             return $this->error('as_required', 403, ['message' => 'Name the console user (as) whose access rule allows links.']);
         }
-        if (! $access->rule->links) {
+        if (! $access->rule->allows('console.links')) {
             return $this->error('links_not_allowed', 403, ['user' => $access->rule->user]);
         }
 

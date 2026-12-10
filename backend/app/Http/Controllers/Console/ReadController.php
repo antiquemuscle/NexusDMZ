@@ -248,11 +248,13 @@ class ReadController extends ConsoleController
         return [
             'user' => $rule->user,
             'companies' => $rule->companies,
-            'see_questions' => $rule->see_questions,
-            'see_reports' => (bool) $rule->see_reports,
-            'invitations' => (bool) $rule->invitations,
-            'seats' => (bool) $rule->seats,
-            'links' => (bool) $rule->links,
+            // A level (one of the Sun's seven tiers) decides the switches below when set.
+            'level' => $rule->level,
+            'see_questions' => $rule->allows('console.questions'),
+            'see_reports' => $rule->allows('console.reports'),
+            'invitations' => $rule->allows('console.invitations'),
+            'seats' => $rule->allows('console.seats'),
+            'links' => $rule->allows('console.links'),
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

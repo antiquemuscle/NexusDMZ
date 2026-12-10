@@ -10,6 +10,7 @@ use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\Group;
+use App\Models\Level;
 use App\Models\Person;
 use App\Models\Platform;
 use App\Models\PlatformKey;
@@ -87,17 +88,37 @@ Artisan::command('dmz:admin:add {email} {name} {--role=manager}', function (stri
 
         return 1;
     }
-    $user = User::updateOrCreate(['email' => strtolower($email)], ['name' => $name, 'password' => Hash::make($password), 'role' => $role]);
-    AuditEntry::record('admin_saved', "admin {$user->email}", ['role' => $role]);
+    $level = $role === 'auditor' ? 'C-L2' : 'EXEC'; // admin levels (user, 2026-12-10); change with dmz:admin:level
+    $user = User::updateOrCreate(['email' => strtolower($email)], ['name' => $name, 'password' => Hash::make($password), 'role' => $role, 'level' => $level]);
+    AuditEntry::record('admin_saved', "admin {$user->email}", ['level' => $level]);
     $this->info("Admin {$user->email} can sign in at /admin.");
 })->purpose('Add an admin for the DMZ admin pages');
 
-Artisan::command('dmz:admin:invite {email} {name} {--role=}', function (string $email, string $name) {
-    // --role=auditor: a read-only admin (auditors, regulators): every page and report, no changes.
-    // Without --role a new admin is a manager and a re-invited one keeps their role.
+Artisan::command('dmz:level:list', function () {
+    $this->table(['Code', 'Name', 'Who', 'Domain', 'Read-only', 'Tasks'], Level::orderBy('rank')->get()->map(fn (Level $l) => [$l->code, $l->name, $l->persona, $l->domain, $l->read_only ? 'yes' : '', implode(' ', $l->tasks)]));
+    $this->table(['Admin', 'Level'], User::orderBy('email')->get()->map(fn (User $u) => [$u->email, $u->level ?? 'none']));
+})->purpose('The admin levels (seven tiers, set on the Sun) and each admin\'s level here');
+
+Artisan::command('dmz:admin:level {email} {level}', function (string $email, string $level) {
+    abort_unless((bool) Level::byCode($level), 1, 'Not a level.');
+    $user = User::where('email', strtolower($email))->firstOrFail();
+    $before = $user->level;
+    $user->update(['level' => $level]);
+    AuditEntry::record('admin_level_changed', "admin {$user->email}", ['before' => $before, 'after' => $level]);
+    $this->info("{$user->email}: {$level}.");
+})->purpose('Set an admin\'s level on this DMZ');
+
+Artisan::command('dmz:admin:invite {email} {name} {--level= : one of the levels (dmz:level:list); a new admin without one is EXEC} {--role= : old form: manager = EXEC, auditor = C-L2}', function (string $email, string $name) {
+    // Admin levels (user, 2026-12-10): a re-invited admin keeps their level unless one is given.
     $role = $this->option('role');
     if ($role !== null && ! in_array($role, User::ROLES, true)) {
-        $this->error('Role is manager or auditor.');
+        $this->error('Role is manager or auditor (or use --level).');
+
+        return 1;
+    }
+    $level = $this->option('level') ?? ($role === null ? null : ($role === 'auditor' ? 'C-L2' : 'EXEC'));
+    if ($level !== null && ! Level::byCode($level)) {
+        $this->error('Not a level: '.Level::orderBy('rank')->pluck('code')->implode(', '));
 
         return 1;
     }
@@ -111,13 +132,14 @@ Artisan::command('dmz:admin:invite {email} {name} {--role=}', function (string $
     }
     $user = User::firstOrNew(['email' => $email]);
     $user->name = $name;
-    $user->role = $role ?? ($user->role ?: 'manager');
+    $user->level = $level ?? ($user->level ?: 'EXEC');
+    $user->role = Level::byCode($user->level)?->read_only ? 'auditor' : 'manager';
     if (! $user->exists) {
         $user->password = Hash::make(Str::password(40)); // never told to anyone
     }
     $user->save();
     $token = Password::broker()->createToken($user);
-    AuditEntry::record('admin_invited', "admin {$user->email}", ['role' => $user->role]);
+    AuditEntry::record('admin_invited', "admin {$user->email}", ['level' => $user->level]);
     $this->line(rtrim((string) config('app.url'), '/').'/admin/set-password/'.$token.'?email='.urlencode($user->email));
 })->purpose('Add an admin (or re-invite one) and print a one-use set-password link, good for 7 days');
 

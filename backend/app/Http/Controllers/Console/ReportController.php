@@ -26,7 +26,7 @@ class ReportController extends ConsoleController
         if (! $access->rule) {
             return $this->error('as_required', 403, ['message' => 'Name the console user (as) whose access rule allows reports.']);
         }
-        if (! $access->rule->see_reports) {
+        if (! $access->rule->allows('console.reports')) {
             return $this->error('reports_not_allowed', 403, ['user' => $access->rule->user]);
         }
 

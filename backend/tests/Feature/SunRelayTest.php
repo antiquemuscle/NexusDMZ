@@ -124,7 +124,9 @@ class SunRelayTest extends IntakeTestCase
         $this->capture();
         app(SunPush::class)->push($satellite);
 
-        $this->assertSame([], $this->batches);
+        // Only the Sun's levels (they go to every satellite, user 2026-12-10).
+        $kinds = collect($this->batches)->flatMap(fn ($b) => array_column(json_decode($b, true)['items'], 'kind'))->unique()->values()->all();
+        $this->assertSame(['level'], $kinds);
         $this->assertSame(['feed' => 0, 'questions' => 0], app(SunPush::class)->backlog($satellite->fresh()), 'positions still move on');
     }
 

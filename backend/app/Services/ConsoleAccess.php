@@ -87,7 +87,7 @@ class ConsoleAccess
     /** Schools whose question content this request may read (decision 19); null = every school. @return list<int>|null */
     public function questionSchools(): ?array
     {
-        if ($this->rule && ! $this->rule->see_questions) {
+        if ($this->rule && ! $this->rule->allows('console.questions')) {
             return [];
         }
         $scopes = $this->scopes->where('see_questions', true);

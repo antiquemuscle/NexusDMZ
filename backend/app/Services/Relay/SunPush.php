@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\InboundRequest;
 use App\Models\Invitation;
+use App\Models\Level;
 use App\Models\Person;
 use App\Models\Question;
 use App\Models\QuestionVersion;
@@ -269,7 +270,10 @@ class SunPush
         // Sent again for two minutes after a change, as with enrollment updates (applying twice changes nothing).
         $invitations = $invitations->concat(Invitation::where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())->filter(fn (Invitation $i) => ($uids === null || array_intersect($i->school_uids, $uids) !== [])
             && ($satellite->company_ids === null || in_array($i->company_id, $satellite->company_ids, true)));
+        // Levels (user, 2026-12-10): the Sun's seven tiers, every change (a handful of rows).
+        $levels = Level::where('seq', '>', $cursor)->where('seq', '<=', $cut === PHP_INT_MAX ? PHP_INT_MAX : $cut)->orderBy('seq')->get();
         $changes = $inbound->map(fn ($r) => [$r->seq, SunInbox::update($r)])
+            ->concat($levels->map(fn (Level $l) => [$l->seq, ['kind' => 'level', 'data' => Level::state($l)]]))
             ->concat($reports->map(fn ($r) => [$r->seq, ['kind' => 'report'] + Reports::data($r)]))
             ->concat($invitations->map(fn ($i) => [$i->seq, ['kind' => 'invitation', 'data' => Invitations::state($i)]]))
             ->concat($links->map(fn ($l) => [$l->seq, ['kind' => 'company_link', 'data' => CompanyLinks::state($l)]]))

@@ -32,7 +32,7 @@ class InvitationController extends ConsoleController
         if (! $access->rule) {
             return $this->error('as_required', 403, ['message' => 'Name the console user (as) whose access rule allows invitations.']);
         }
-        if (! $access->rule->invitations) {
+        if (! $access->rule->allows('console.invitations')) {
             return $this->error('invitations_not_allowed', 403, ['user' => $access->rule->user]);
         }
 

@@ -68,7 +68,8 @@ class DashboardsTest extends IntakeTestCase
 
     public function test_an_auditor_reads_everything_and_changes_nothing(): void
     {
-        $this->actingAs($this->admin('auditor'));
+        $this->actingAs($auditor = $this->admin('auditor'));
+        $this->assertSame('C-L2', $auditor->level, 'the old auditor role is Client Tier 2, read-only');
         foreach (['/admin', '/admin/reports', '/admin/oversight', '/admin/schools', "/admin/schools/{$this->school->id}", '/admin/consoles', '/admin/audit', "/admin/people/{$this->dmzId}"] as $page) {
             $this->get($page)->assertOk();
         }
