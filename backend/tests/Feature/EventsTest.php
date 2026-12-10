@@ -53,6 +53,20 @@ class EventsTest extends IntakeTestCase
         $this->assertSame(1, GroupMembership::whereNull('left_at')->count());
     }
 
+    public function test_the_ean_comes_with_the_enrollment_and_none_is_retail(): void
+    {
+        // User 2026-12-10: the EAN is set when the order gives it (after creation) and never cleared.
+        $this->send([
+            $this->event('e1', 'enrollment.created', ['lms_enrollment_id' => 77, 'lms_course_id' => 3, 'status' => 'active', 'ean' => null], '2026-11-28T09:00:00Z'),
+        ])->assertOk();
+        $this->assertNull(Enrollment::sole()->ean, 'RETAIL');
+        $this->send([
+            $this->event('e2', 'enrollment.status_changed', ['lms_enrollment_id' => 77, 'status' => 'active', 'ean' => 'EANTEST0001'], '2026-11-28T09:00:01Z'),
+            $this->event('e3', 'enrollment.status_changed', ['lms_enrollment_id' => 77, 'status' => 'completed', 'ean' => null], '2026-11-28T10:00:00Z'),
+        ])->assertOk();
+        $this->assertSame(['EANTEST0001', 'completed'], [Enrollment::sole()->ean, Enrollment::sole()->status]);
+    }
+
     public function test_an_older_status_never_overwrites_a_newer_one(): void
     {
         $this->send([

@@ -60,6 +60,10 @@ class EnrollmentIntake
         $sensitive = [];
         $results = [];
         foreach (array_values($body['line_items']) as $i => $item) {
+            // The order's EAN is every line's unless a line names its own; none = RETAIL (user, 2026-12-10).
+            if (! filled($item['ean'] ?? null) && filled($body['ean'] ?? null)) {
+                $item['ean'] = $body['ean'];
+            }
             $school = $schools->get($item['school_id']);
             $catalog = $school ? $catalogs->get($school->id) : null;
             if ($invitation) {
@@ -123,9 +127,9 @@ class EnrollmentIntake
                 $plain[$k] = $v;
             }
         }
-        $companyId = filled($item['company_id'] ?? null) ? trim($item['company_id']) : Catalogs::INDEPENDENT;
+        $companyId = Catalogs::company($item['company_id'] ?? null);
         $line = ['index' => $i, 'company_id' => $companyId, 'profile' => $plain, 'sensitive_keys' => array_keys($secret)]
-            + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id']));
+            + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id', 'ean']));
         $refuse = fn (string $code, string $message, array $extra = []) => [$line, [], ['code' => $code, 'message' => $message] + $extra];
 
         if (! $allowed) {

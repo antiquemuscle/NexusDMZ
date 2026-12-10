@@ -111,7 +111,7 @@ class Seats
             $request = $this->request($access, $key, $hash, (string) $body['request_id'], [[
                 'index' => 0, 'school_id' => $school->uid, 'type' => 'seats', 'lms_group_id' => (int) $group->lms_group_id, 'course_id' => $courseId,
                 'quantity' => count($uids), 'seat_ids' => $uids, 'by' => $by, 'console' => $access->console->name,
-                'note' => isset($body['note']) ? mb_substr((string) $body['note'], 0, 255) : null, 'company_id' => $group->company_id ?? Catalogs::INDEPENDENT,
+                'note' => isset($body['note']) ? mb_substr((string) $body['note'], 0, 255) : null, 'company_id' => $group->company_id ?? Catalogs::RETAIL,
             ]]);
             foreach ($uids as $uid) {
                 Seat::create([
@@ -150,7 +150,7 @@ class Seats
             $request = $this->request($access, $key, hash('sha256', $key), 'REVOKE-'.$seat->uid, [[
                 'index' => 0, 'school_id' => $seat->school->uid, 'type' => 'seat_revoke', 'seat_id' => $seat->uid,
                 'reason' => mb_substr($reason, 0, 2000), 'by' => $by, 'console' => $access->console->name,
-                'company_id' => Group::where('school_id', $seat->school_id)->where('lms_group_id', $seat->lms_group_id)->value('company_id') ?? Catalogs::INDEPENDENT,
+                'company_id' => Group::where('school_id', $seat->school_id)->where('lms_group_id', $seat->lms_group_id)->value('company_id') ?? Catalogs::RETAIL,
             ]]);
             $seat->update(['pending_action' => 'revoke', 'receipt' => $request->receipt, 'refusal' => null]);
             AuditEntry::record('seat_revoke_sent', "seat {$seat->uid}", ['reason' => $reason, 'receipt' => $request->receipt], "console {$access->console->name} for {$by}");

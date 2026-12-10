@@ -361,7 +361,7 @@ view.
   "groups": [ { "school": "01kx…", "lms_group_id": 11, "name": "Harbor", "company_id": "HARBOR",
                 "joined_at": "2026-11-28T09:00:00Z", "left_at": null } ],
   "enrollments": [ { "id": 52, "school": "01kx…", "lms_enrollment_id": 19430, "dmz_student_id": "dmz_01kx…",
-                     "company_id": "HARBOR",
+                     "company_id": "HARBOR", "ean": "EAN000123", "retail": false,
                      "course": { "lms_course_id": 3, "code": "TX-AL-101", "title": "Texas All-Lines Adjuster" },
                      "status": "completed", "final_score": 88.5,
                      "enrolled_at": "2026-11-28T09:30:00Z", "expires_at": "2027-05-27T09:30:00Z",
@@ -373,6 +373,12 @@ view.
 ### 8.7 `GET /v1/console/enrollments`
 
 A list of enrollments, each shaped as in 8.6 but without `history`.
+
+**`ean` and `retail` (2026-12-10):** the EAN the enrollment came with, and
+`retail: true` when it has none (a course the student paid for). The EAN
+is its company's consent to see the course. Seeing a RETAIL course, or
+another company's EAN course, will need the student's consent (coming:
+NexusLMS intent/34 stage 5).
 
 ### 8.8 `GET /v1/console/answers`
 
@@ -469,9 +475,10 @@ with `as`.
 
 ## 10. Not in format 1 yet
 
-- **Independent students' permission.** Students will give a company
-  permission in their NexusLMS dashboard, and NexusDMZ will apply it as
-  section 6 describes. NexusLMS doesn't send it yet.
+- **Students' consent.** Students will tick, in their NexusLMS dashboard,
+  which RETAIL courses (and other companies' EAN courses) their employers
+  may see; NexusDMZ will apply it per enrollment. NexusLMS doesn't send it
+  yet.
 - **More event types.** Format 1 carries the ones in section 7. Others,
   such as lesson progress and time spent, will come as new item types:
   ignore types you don't recognise.
@@ -563,11 +570,11 @@ POST /v1/console/invitations?as=manager@lexainova.example
 { "format_version": "1", "invitation_id": "LNS-2026-8K4M-9X2P", "company_id": "GWFS",
   "email": "dana.test@example.test", "first_name": "Dana", "last_name": "Test",
   "lines": [ { "school_id": "01kx…", "type": "course", "course_id": 2 } ],
-  "values": { "employer": "GardaWorld" }, "expires_at": "2027-01-10T00:00:00Z" }
+  "values": { "employer": "Example Security Co." }, "expires_at": "2027-01-10T00:00:00Z" }
 ```
 
 - `invitation_id`: 6-120 characters, letters, digits, `.`, `_`, `-`.
-  `company_id` empty means `INDEPENDENT`.
+  `company_id` empty means `RETAIL` (named `INDEPENDENT` until 2026-12-10; still accepted).
 - `lines`: courses or packages (`course`, `curriculum`, `bundle`) that are
   **published** in the catalog this satellite holds, at schools and for a
   company inside the console's scope (and the user's rule).

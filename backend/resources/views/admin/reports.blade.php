@@ -18,7 +18,7 @@
   </label>
   <label>Company
     <select name="company"><option value="">All</option>
-      @if ($f['report'] !== 'students' && $f['report'] !== 'questions')<option value="independent" @selected($f['company'] === 'independent')>Independent students</option>@endif
+      @if ($f['report'] !== 'students' && $f['report'] !== 'questions')<option value="retail" @selected($f['company'] === 'retail')>Retail (no sponsoring company)</option>@endif
       @foreach ($companies as $c)<option value="{{ $c->company_id }}" @selected($f['company'] === $c->company_id)>{{ $c->name }}</option>@endforeach
     </select>
   </label>

@@ -131,6 +131,7 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                         'course_title' => $p['course_title'] ?? null,
                         'company_id' => $p['company_id'] ?? null,
                         'lms_group_id' => $p['lms_group_id'] ?? null,
+                        'ean' => $p['ean'] ?? null, // null = RETAIL
                         'status' => $p['status'],
                         'enrolled_at' => $p['enrolled_at'] ?? $at,
                         'expires_at' => $p['expires_at'] ?? null,
@@ -152,6 +153,7 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                         'status' => $p['status'],
                         'final_score' => $p['final_score'] ?? null,
                         'expires_at' => $p['expires_at'] ?? null,
+                        'ean' => $p['ean'] ?? null, // set once the order gives it; never cleared
                         'status_at' => $at,
                     ], fn ($v) => $v !== null));
                 }

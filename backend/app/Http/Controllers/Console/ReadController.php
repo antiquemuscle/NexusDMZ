@@ -234,6 +234,8 @@ class ReadController extends ConsoleController
             'lms_enrollment_id' => (int) $e->lms_enrollment_id,
             'dmz_student_id' => $e->dmz_id,
             'company_id' => $e->company_id,
+            'ean' => $e->ean ?? null, // null = RETAIL (user, 2026-12-10)
+            'retail' => ($e->ean ?? null) === null,
             'course' => ['lms_course_id' => (int) $e->lms_course_id, 'code' => $e->course_code, 'title' => $e->course_title],
             'status' => $e->status,
             'final_score' => $e->final_score === null ? null : (float) $e->final_score,

@@ -56,7 +56,7 @@ class Invitations
     public function create(Console $console, string $user, array $body, callable $allows): array
     {
         $uid = $body['invitation_id'];
-        $company = filled($body['company_id'] ?? null) ? trim($body['company_id']) : Catalogs::INDEPENDENT;
+        $company = Catalogs::company($body['company_id'] ?? null);
         $email = Normalize::email($body['email']);
         $lines = [];
         $errors = [];
@@ -74,7 +74,7 @@ class Invitations
             foreach ($catalog->data['fields'] ?? [] as $f) {
                 $fields[$f['key']] ??= $f;
             }
-            if (! $allows($school->id, $company === Catalogs::INDEPENDENT ? null : $company)) {
+            if (! $allows($school->id, Catalogs::isRetail($company) ? null : $company)) {
                 $errors["lines.{$i}"] = ['out_of_scope', 'That school or company is outside this console\'s scope.'];
 
                 continue;

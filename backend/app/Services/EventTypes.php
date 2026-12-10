@@ -72,6 +72,7 @@ final class EventTypes
                 'course_title' => ['nullable', 'string', 'max:255'],
                 'company_id' => ['nullable', 'string', 'max:64'],
                 'lms_group_id' => ['nullable', 'integer'],
+                'ean' => ['nullable', 'string', 'max:32'],
                 'status' => ['required', 'string', 'max:30'],
                 'enrolled_at' => ['nullable', 'date'],
                 'expires_at' => ['nullable', 'date'],
@@ -81,6 +82,7 @@ final class EventTypes
                 'status' => ['required', 'string', 'max:30'],
                 'final_score' => ['nullable', 'numeric', 'between:0,100'],
                 'expires_at' => ['nullable', 'date'],
+                'ean' => ['nullable', 'string', 'max:32'],
             ],
             'question.answered' => $student + [
                 'lms_enrollment_id' => ['nullable', 'integer'],

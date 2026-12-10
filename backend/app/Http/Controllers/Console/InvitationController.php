@@ -42,7 +42,7 @@ class InvitationController extends ConsoleController
     /** Whether the request covers every school of the invitation, for its company. */
     private function sees(ConsoleAccess $access, Invitation $inv): bool
     {
-        $company = $inv->company_id === Catalogs::INDEPENDENT ? null : $inv->company_id;
+        $company = Catalogs::isRetail($inv->company_id) ? null : $inv->company_id;
         $ids = School::whereIn('uid', $inv->school_uids)->pluck('id');
         if ($ids->count() !== count($inv->school_uids)) {
             return false;

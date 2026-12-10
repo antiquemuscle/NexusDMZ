@@ -77,7 +77,7 @@ class CompanyLinkController extends ConsoleController
         $v = Validator::make($request->all(), [
             'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
             'kind' => ['required', 'in:group,student'],
-            'company_id' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/', 'not_in:INDEPENDENT'],
+            'company_id' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/', 'not_in:RETAIL,INDEPENDENT,retail,independent'],
             'school_id' => ['required_if:kind,group', 'nullable', 'string', 'size:26'],
             'lms_group_id' => ['required_if:kind,group', 'nullable', 'integer', 'min:1'],
             'dmz_student_id' => ['required_if:kind,student', 'nullable', 'string', 'max:30'],

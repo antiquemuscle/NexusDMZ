@@ -80,7 +80,7 @@ All bodies are JSON (`Content-Type: application/json`,
     }
   ],
   "companies": [ { "company_id": "LONESTAR", "name": "Lone Star Security" },
-                 { "company_id": "INDEPENDENT", "name": "Independent student" } ]
+                 { "company_id": "RETAIL", "name": "Retail (no sponsoring company)" } ]
 }
 ```
 
@@ -90,7 +90,7 @@ All bodies are JSON (`Content-Type: application/json`,
   publishes a course or edits its student fields.
 - `school_id` is permanent (26 characters). Names can change; never key
   anything on a name.
-- **`INDEPENDENT`** is always in `companies`: a student with no sponsoring
+- **`RETAIL`** (was `INDEPENDENT`) is always in `companies`: a student with no sponsoring
   company. It is reserved; no real company can use that ID.
 
 ## 5. Sending an enrollment
@@ -178,8 +178,16 @@ For the schools in the student's authorization (the EAN's courses):
   `email` is the group manager's).
 - `company_id`: from the catalog's `companies`. It puts the student in that
   company's group at the school. For a student with no company send
-  `INDEPENDENT` (no company group); a line without `company_id` is treated
-  as `INDEPENDENT`.
+  `RETAIL` (no company group); a line without `company_id` is treated
+  as `RETAIL`. (`RETAIL` replaced `INDEPENDENT` on 2026-12-10; the old
+  spelling is still accepted and read as `RETAIL`.)
+- `ean` (2026-12-10): the EAN the enrollment comes with, up to 32 letters,
+  digits, `.`, `_` or `-`. Send it on the order (every line's) or on a line
+  (that line's own). It is stored with the student's enrollment in
+  NexusLMS and at the DMZ. **No EAN means the course is RETAIL**: a course
+  the student pays for themselves. An EAN is the sponsoring company's
+  consent to see that course; other companies see a course only with the
+  student's consent (NexusLMS intent/34).
 - `profile` holds only the keys that school's `fields` lists; send each
   school's line the values for its own fields (the merged form fills them).
 - **Values fill blanks only.** For a student the schools already know,
@@ -281,7 +289,7 @@ login per school, the same email address).
 
 Line `refused` codes: `unknown_school`, `school_not_allowed`,
 `unknown_course`, `course_not_published`, `missing_field` (`key`),
-`invalid_value` (`key`, reason), `unknown_company` (seat lines only since round 5; `INDEPENDENT` is never unknown), `not_invited` (round 5: the line is not one its invitation names, or is for another email), and from the school
+`invalid_value` (`key`, reason), `unknown_company` (seat lines only since round 5; `RETAIL` is never unknown), `not_invited` (round 5: the line is not one its invitation names, or is for another email), and from the school
 itself `school_refused` (with its message).
 
 ## 9. Example (Python)
@@ -320,7 +328,8 @@ for _ in range(40):
 - [ ] Result looked up until `completed`, `partial` or `refused`; refused
       lines shown with their message.
 - [ ] Waits `check_again_after` seconds between lookups (no fixed interval).
-- [ ] `company_id` on every line; `INDEPENDENT` for a student with no company.
+- [ ] `company_id` on every line; `RETAIL` for a student with no company.
+- [ ] `ean` on the order (or each line) for every EAN enrollment; leave it out only for RETAIL.
 - [ ] Test values only (section 11) until real enrollments start.
 - [ ] Tested on `testdmz.lexainova.com` before any client satellite.
 
@@ -463,10 +472,10 @@ the changes to make in v1.1, by v1.0 section.
 v1.1 (2026-12-09, "Round 3 Reconciled Baseline") makes all 28 changes
 above. From its review and NexusLMS `intent/32` decisions 76–80:
 
-29. **Independent students** (decision 76): `company_id` is always set;
-    `INDEPENDENT` (listed in every catalog's `companies`) means no
-    sponsoring company. `ean_authorizations.company_id NOT NULL` is then
-    correct as written; store `INDEPENDENT` for a student with no company.
+29. **Retail students** (decision 76; named `INDEPENDENT` until
+    2026-12-10): `company_id` is always set; `RETAIL` (listed in every
+    catalog's `companies`) means no sponsoring company. `ean_authorizations.company_id NOT NULL` is then
+    correct as written; store `RETAIL` for a student with no company.
 30. **Decision 3 wording:** the catalog lists **field definitions** (the
     SSN field included, marked `sensitive`), never anyone's values. Replace
     "incl. full encrypted SSN".

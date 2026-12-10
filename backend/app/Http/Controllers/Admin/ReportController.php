@@ -137,7 +137,7 @@ class ReportController
         }
         $rows = $q->get([
             'p.dmz_id', 'p.first_name', 'p.last_name', 's.name as school', 'e.course_code', 'e.course_title',
-            DB::raw("coalesce(c.name, e.company_id, 'independent') as company"), 'e.status', 'e.final_score',
+            DB::raw("coalesce(c.name, e.company_id, 'RETAIL') as company"), 'e.status', 'e.final_score',
             'e.enrolled_at', 'e.status_at', 'e.expires_at',
         ])->map(fn ($r) => (array) $r)->all();
         $columns = ['DMZ ID', 'First name', 'Last name', 'School', 'Course code', 'Course', 'Company', 'Status', 'Score', 'Enrolled', $completions ? 'Completed' : 'Status changed', 'Expires'];
@@ -213,8 +213,8 @@ class ReportController
         if ($f['school']) {
             $q->where("{$alias}.school_id", $f['school']);
         }
-        if ($f['company'] === 'independent') {
-            $q->whereNull("{$alias}.company_id");
+        if (in_array($f['company'], ['retail', 'independent'], true)) {
+            $q->where(fn ($w) => $w->whereNull("{$alias}.company_id")->orWhere("{$alias}.company_id", Catalogs::RETAIL));
         } elseif ($f['company']) {
             $q->where("{$alias}.company_id", $f['company']);
         }

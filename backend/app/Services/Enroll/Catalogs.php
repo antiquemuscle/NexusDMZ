@@ -19,7 +19,27 @@ use App\Models\School;
  */
 class Catalogs
 {
-    public const INDEPENDENT = 'INDEPENDENT';
+    /**
+     * The reserved "no sponsoring company" value (decision 76). RETAIL
+     * replaced INDEPENDENT (user 2026-12-10, NexusLMS intent/34 decision 10);
+     * the old spelling is still accepted on input and read as RETAIL.
+     */
+    public const RETAIL = 'RETAIL';
+
+    public const OLD_RETAIL = 'INDEPENDENT';
+
+    /** A company ID as given: empty or the old spelling = RETAIL. */
+    public static function company(?string $companyId): string
+    {
+        $c = trim((string) $companyId);
+
+        return $c === '' || in_array(strtoupper($c), [self::RETAIL, self::OLD_RETAIL], true) ? self::RETAIL : $c;
+    }
+
+    public static function isRetail(?string $companyId): bool
+    {
+        return self::company($companyId) === self::RETAIL;
+    }
 
     /** @return bool whether it changed */
     public function store(School $school, array $data): bool
@@ -61,7 +81,7 @@ class Catalogs
                 }
             }
         }
-        unset($companies[self::INDEPENDENT]);
+        unset($companies[self::RETAIL], $companies[self::OLD_RETAIL]);
         ksort($companies);
 
         return [
@@ -74,15 +94,15 @@ class Catalogs
                 'packages' => array_values($c->data['packages'] ?? []),
                 'fields' => array_values($c->data['fields'] ?? []),
             ])->values()->all(),
-            'companies' => [...array_values($companies), ['company_id' => self::INDEPENDENT, 'name' => 'Independent student']],
+            'companies' => [...array_values($companies), ['company_id' => self::RETAIL, 'name' => 'Retail (no sponsoring company)']],
         ];
     }
 
-    /** The company IDs a school's lines may name (INDEPENDENT always). @return list<string> */
+    /** The company IDs a school's lines may name (RETAIL always). @return list<string> */
     public function companyIds(Catalog $catalog): array
     {
         return array_values(array_unique([
-            self::INDEPENDENT,
+            self::RETAIL,
             ...array_column($catalog->data['companies'] ?? [], 'company_id'),
             ...array_filter(array_column($catalog->data['groups'] ?? [], 'company_id')),
         ]));

@@ -77,8 +77,20 @@ class Round3Test extends IntakeTestCase
         $this->enroll('GET', '/v1/enroll/ping')->assertOk()->assertJsonPath('schools.0.school_id', $this->school->uid);
         $catalog = $this->enroll('GET', '/v1/enroll/catalog')->assertOk()->json();
         $this->assertSame('Test Course', $catalog['schools'][0]['courses'][0]['title']);
-        $this->assertContains(Catalogs::INDEPENDENT, array_column($catalog['companies'], 'company_id'));
+        $this->assertContains(Catalogs::RETAIL, array_column($catalog['companies'], 'company_id'));
+        $this->assertNotContains('INDEPENDENT', array_column($catalog['companies'], 'company_id'));
         $this->assertContains('ACME', array_column($catalog['companies'], 'company_id'));
+    }
+
+    public function test_an_order_carries_its_ean_and_retail_replaces_independent(): void
+    {
+        // User 2026-12-10: `ean` on the order or a line; INDEPENDENT is still read as RETAIL.
+        $body = $this->order('kean', [$this->line(), $this->line(['course_id' => 4, 'ean' => 'EANTEST0002', 'company_id' => 'INDEPENDENT'])]) + ['ean' => 'EANTEST0001'];
+        $receipt = $this->enroll('POST', '/v1/enroll/orders', $body)->assertStatus(202)->json('receipt');
+        $lines = EnrollmentRequest::where('receipt', $receipt)->first()->lines;
+        $this->assertSame(['EANTEST0001', 'EANTEST0002'], array_column($lines, 'ean'));
+        $this->assertSame(['ACME', 'RETAIL'], array_column($lines, 'company_id'));
+        $this->enroll('POST', '/v1/enroll/orders', $this->order('kean2', [$this->line()]) + ['ean' => 'not an ean!'])->assertStatus(422);
     }
 
     public function test_an_order_is_checked_line_by_line_and_is_idempotent(): void

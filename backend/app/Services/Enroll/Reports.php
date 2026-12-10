@@ -31,7 +31,7 @@ class Reports
             $report = Report::create([
                 'uid' => 'rpt_'.Str::lower((string) Str::ulid()),
                 'kind' => $kind, 'school_id' => $schoolId, 'dmz_id' => $dmzId, 'lms_user_id' => $lmsUserId,
-                'company_id' => $companyId === Catalogs::INDEPENDENT ? null : $companyId,
+                'company_id' => Catalogs::isRetail($companyId) ? null : $companyId,
                 'summary' => mb_substr($summary, 0, 500), 'details' => $details, 'seq' => Seq::next(),
             ]);
             $this->event($report, 'raised', 'Sun DMZ', null);
