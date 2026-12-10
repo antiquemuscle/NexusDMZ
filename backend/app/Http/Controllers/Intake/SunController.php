@@ -2,20 +2,31 @@
 
 namespace App\Http\Controllers\Intake;
 
+use App\Models\Setting;
+use App\Services\Enroll\EnrollmentIntake;
+use App\Services\Relay\Handup;
 use App\Services\Relay\SatelliteIntake;
 use Illuminate\Http\Request;
 
 /** POST /v1/sun/batch: a satellite receives what its Sun pushes (App\Services\Relay). */
 class SunController
 {
-    public function batch(Request $request, SatelliteIntake $intake)
+    public function batch(Request $request, SatelliteIntake $intake, Handup $handup)
     {
         $data = $request->validate([
             'format_version' => ['required', 'in:1'],
             'items' => ['present', 'array', 'max:500'],
-            'items.*.kind' => ['required', 'in:student,event,purge,question'],
+            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report'],
             'items.*.dmz_id' => ['required_if:items.*.kind,student,purge', 'string', 'max:30'],
-            'items.*.school' => ['required_if:items.*.kind,event,question', 'array'],
+            'items.*.school' => ['required_if:items.*.kind,event,question,catalog', 'nullable', 'array'],
+            'items.*.data' => ['required_if:items.*.kind,catalog', 'array'],
+            'items.*.receipt' => ['required_if:items.*.kind,enrollment_update', 'string', 'max:40'],
+            'items.*.status' => ['required_if:items.*.kind,enrollment_update,report', 'string', 'max:20'],
+            'items.*.lines' => ['array'],
+            'items.*.uid' => ['required_if:items.*.kind,report', 'string', 'max:30'],
+            'meta' => ['nullable', 'array'],
+            'meta.push_seconds' => ['nullable', 'integer', 'min:1'],
+            'meta.schools' => ['nullable', 'array'],
             'items.*.school.uid' => ['string', 'max:26'],
             'items.*.school.name' => ['string', 'max:255'],
             'items.*.first_name' => ['required_if:items.*.kind,student', 'string', 'max:255'],
@@ -33,6 +44,12 @@ class SunController
             'items.*.content' => ['required_if:items.*.kind,question', 'array'],
         ]);
 
-        return response()->json($intake->apply($request->input('items')));
+        // The Sun tells its cycles, so platforms are told when to look again (decision 78).
+        if ($meta = $request->input('meta')) {
+            Setting::put(EnrollmentIntake::CYCLES, ['push_seconds' => (int) ($meta['push_seconds'] ?? 60), 'schools' => (array) ($meta['schools'] ?? [])]);
+        }
+
+        // The answer hands up what waits here for the Sun (round 3 stages 3, 7).
+        return response()->json($intake->apply($request->input('items')) + $handup->answer());
     }
 }

@@ -3,12 +3,16 @@
 namespace App\Services\Relay;
 
 use App\Jobs\ProjectEvents;
+use App\Models\EnrollmentRequest;
 use App\Models\Person;
 use App\Models\PersonContact;
 use App\Models\Question;
 use App\Models\QuestionVersion;
+use App\Models\Report;
+use App\Models\ReportEvent;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\Enroll\Catalogs;
 use App\Services\Feed;
 use App\Services\Purge;
 use App\Support\Normalize;
@@ -27,7 +31,7 @@ class SatelliteIntake
     /** @var array<string, School> */
     private array $schools = [];
 
-    public function __construct(private Feed $feed, private Purge $purge) {}
+    public function __construct(private Feed $feed, private Purge $purge, private Catalogs $catalogs) {}
 
     /** @return array{applied: int, events: int} */
     public function apply(array $items): array
@@ -40,6 +44,9 @@ class SatelliteIntake
                     'student' => $this->student($item),
                     'purge' => $this->purgeStudent($item['dmz_id']),
                     'question' => $this->question($item),
+                    'catalog' => $this->catalogs->store($this->school($item['school']), $item['data']),
+                    'enrollment_update' => $this->enrollmentUpdate($item),
+                    'report' => $this->report($item),
                     'event' => (function () use ($item, &$project, &$events) {
                         $school = $this->school($item['school']);
                         $events += DB::table('events')->insertOrIgnore([
@@ -64,6 +71,49 @@ class SatelliteIntake
         }
 
         return ['applied' => count($items), 'events' => $events];
+    }
+
+    /** The Sun's news about one of this satellite's enrollment requests (stages 3, 5). */
+    private function enrollmentUpdate(array $item): void
+    {
+        $r = EnrollmentRequest::where('receipt', $item['receipt'])->lockForUpdate()->first();
+        if (! $r) {
+            return;
+        }
+        $status = $item['status'];
+        $r->fill([
+            'status' => $status,
+            'results' => $item['lines'],
+            'sensitive' => null, // the Sun has it now (decision 64)
+            'collected_at' => $r->collected_at ?? now(),
+            'at_school_at' => $r->at_school_at ?? (in_array($status, ['at_school', 'completed', 'partial'], true) ? now() : null),
+            'completed_at' => $r->completed_at ?? (in_array($status, EnrollmentRequest::FINISHED, true) ? now() : null),
+        ])->save();
+    }
+
+    /** A report as the Sun holds it, with its steps (stage 7). */
+    private function report(array $item): void
+    {
+        $school = $item['school'] ? $this->school($item['school']) : null;
+        $report = Report::updateOrCreate(['uid' => $item['uid']], [
+            'kind' => $item['kind'], 'school_id' => $school?->id, 'dmz_id' => $item['dmz_student_id'] ?? null,
+            'lms_user_id' => $item['lms_user_id'] ?? null, 'company_id' => $item['company_id'] ?? null,
+            'summary' => $item['summary'], 'details' => $item['details'] ?? [], 'status' => $item['status'],
+            'resolution' => $item['resolution'] ?? null, 'resolved_by' => $item['resolved_by'] ?? null,
+            'resolved_at' => $item['resolved_at'] ?? null,
+        ]);
+        if ($report->wasRecentlyCreated && ! empty($item['raised_at'])) {
+            $report->forceFill(['created_at' => Carbon::parse($item['raised_at'])])->saveQuietly();
+        }
+        foreach ($item['events'] ?? [] as $e) {
+            $event = ReportEvent::firstOrCreate(['uid' => $e['uid']], [
+                'report_id' => $report->id, 'action' => $e['action'], 'by' => $e['by'] ?? null,
+                'note' => $e['note'] ?? null, 'at' => Carbon::parse($e['at']), 'sent_at' => now(),
+            ]);
+            if ($event->sent_at === null) {
+                $event->update(['sent_at' => now()]); // our own step, seen back from the Sun
+            }
+        }
     }
 
     private function school(array $s): School

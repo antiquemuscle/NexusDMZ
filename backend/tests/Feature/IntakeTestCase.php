@@ -38,7 +38,7 @@ abstract class IntakeTestCase extends TestCase
     protected function signed(string $method, string $path, array $body = [], ?string $keyId = null, ?string $secret = null, array $headers = []): TestResponse
     {
         $json = $method === 'GET' ? '' : json_encode($body);
-        $signed = Signature::headers($keyId ?? $this->keyId, $secret ?? $this->secret, $method, $path, $json);
+        $signed = Signature::headers($keyId ?? $this->keyId, $secret ?? $this->secret, $method, (string) parse_url($path, PHP_URL_PATH), $json);
 
         return $this->call($method, $path, [], [], [], $this->serverHeaders($headers + $signed + ['Content-Type' => 'application/json', 'Accept' => 'application/json']), $json);
     }

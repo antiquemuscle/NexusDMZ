@@ -17,7 +17,6 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 
 /**
  * The planetary model, first slice: the Sun pushes to a satellite. Both
@@ -48,7 +47,10 @@ class SunRelayTest extends IntakeTestCase
     private function capture(): void
     {
         Http::fake(function (Request $request) {
-            $this->batches[] = $request->body();
+            // The round 3 last batch of a run (nothing to send) isn't counted here.
+            if (json_decode($request->body(), true)['items'] !== []) {
+                $this->batches[] = $request->body();
+            }
 
             return Http::response(['applied' => 1]);
         });

@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Services\Relay;
+
+use App\Models\EnrollmentRequest;
+use App\Models\ReportEvent;
+
+/**
+ * On a satellite: what its answer to the Sun's push hands up (round 3,
+ * decision 52: the satellite never calls the Sun). Enrollment requests not
+ * yet collected (with their sensitive values, which are deleted only when
+ * the Sun's update says it has them) and console steps on reports not yet
+ * seen back from the Sun.
+ */
+class Handup
+{
+    public const ENROLLMENTS = 100;
+
+    public function answer(): array
+    {
+        return [
+            'enrollments' => EnrollmentRequest::with('platform')->whereNull('collected_at')->orderBy('id')->limit(self::ENROLLMENTS)->get()
+                ->map(fn (EnrollmentRequest $r) => [
+                    'receipt' => $r->receipt,
+                    'order_id' => $r->order_id,
+                    'source' => $r->source,
+                    'platform' => $r->platform?->name,
+                    'purchaser' => $r->purchaser,
+                    'lines' => $r->lines,
+                    'results' => $r->results,
+                    'sensitive' => (object) $r->sensitiveValues(),
+                ])->all(),
+            'report_events' => ReportEvent::with('report')->whereNull('sent_at')->orderBy('id')->limit(500)->get()
+                ->map(fn (ReportEvent $e) => [
+                    'uid' => $e->uid, 'report' => $e->report->uid, 'action' => $e->action,
+                    'by' => $e->by, 'note' => $e->note, 'at' => $e->at->toIso8601ZuluString(),
+                ])->all(),
+        ];
+    }
+}

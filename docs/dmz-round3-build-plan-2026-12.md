@@ -195,6 +195,29 @@ values only (decision 80).
   enrollment and console endpoints, rate limits at the web server, SSH
   key-only.
 
+## 3a. Build status (2026-12-09)
+
+Stages 0–8 and stage 9's company filtering are **built**; the hardening
+part of stage 9 waits for the go-ahead (it touches all of aisa).
+
+| Stage | Where | What was built |
+|---|---|---|
+| 0 | NexusLMS | `line_items.*.company_id` (INDEPENDENT reserved, decision 76); company groups found or made by company ID; `source` on the order log (store / dmz); results carry `index`, `user_id`, `enrollment_ids`, `company_id`; skipped profile values say whether they `differs` |
+| 1 | both | `PUT /v1/catalog` on the Sun (published courses, offered packages, field definitions, groups with company IDs, unpublished IDs); NexusLMS sends it on change and daily; the Sun pushes it to satellites |
+| 2 | NexusDMZ | `/v1/enroll/{ping,catalog,orders,orders/{key}}` with Bearer platform keys; line checks; idempotency (409 on a different body); `check_again_after`; commands `dmz:platform:add/key/revoke/status/list` |
+| 3 | NexusDMZ | the push answer hands up waiting requests (sensitive values included) and console report steps; the Sun collects, splits per school, reports refused lines |
+| 4 | both | `GET /v1/inbox?cycle_seconds=` and `POST /v1/inbox/results` on the Sun; NexusLMS `dmz:cycle` (every 15 s, each school on its own cycle, default 60 s) applies each item through the order code (source dmz, key `dmz:<ref>`) |
+| 5 | NexusDMZ | the Sun pushes `enrollment_update` (status and every line) to the satellite holding the request; the satellite deletes the sensitive values and answers lookups from it |
+| 6 | both | `PUT /v1/students/profile`; NexusLMS sends a student's whole profile after a DMZ enrollment and at once on any change (the outbox entry holds no values) |
+| 7 | NexusDMZ | reports (refused enrollment, skipped value, never-change mismatch, possible duplicate) with steps; pushed to satellites; console `GET /v1/console/reports`, `GET …/{uid}` (records "viewed"), `POST …/notes`, `POST …/resolve` (reason required); `see_reports` on access rules; `dmz:never-change` on the Sun |
+| 8 | plugin 3.5 | a destination can be a school through a school manager (address, platform key, school ID); catalog and checkout fields from the satellite; receipt, then the lookup until finished |
+| 9 (part) | NexusDMZ | `dmz:satellite:companies` limits a satellite to companies; `dmz:satellite:cycle` sets its push interval |
+
+Admin pages added: **Enrollments** (platforms, requests, the Sun's inbox)
+and **Reports to review**; Satellites shows each one's companies and push
+interval. Tests: NexusDMZ `Round3Test`, NexusLMS `DmzCycleTest` and
+`OrderCompanyTest`.
+
 ## 4. Who does what
 
 | Work | Who |

@@ -1,28 +1,32 @@
 <?php
 
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Password;
 use App\Models\AuditEntry;
 use App\Models\Company;
 use App\Models\Console;
 use App\Models\ConsoleKey;
 use App\Models\ConsoleScope;
+use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\Person;
-use App\Services\Feed;
+use App\Models\Platform;
+use App\Models\PlatformKey;
+use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolKey;
+use App\Models\Setting;
+use App\Models\SunKey;
 use App\Models\User;
+use App\Services\Feed;
 use App\Services\Keys;
 use App\Services\Purge;
-use Illuminate\Support\Facades\Hash;
+use App\Services\Relay\SunPush;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schedule;
-use App\Models\Satellite;
-use App\Models\SunKey;
-use App\Services\Relay\SunPush;
+use Illuminate\Support\Str;
 
 /*
  * Setup commands (round 1): what the admin pages do, for scripts and for
@@ -176,7 +180,7 @@ Artisan::command('dmz:feed:backfill', function (Feed $feed) {
     }
     $students = 0;
     Person::with('schoolStudents')->orderBy('id')->each(function (Person $p) use ($feed, &$students) {
-        $feed->student($p, $p->schoolStudents->first()?->school_id ?? \App\Models\School::value('id'));
+        $feed->student($p, $p->schoolStudents->first()?->school_id ?? School::value('id'));
         $students++;
     });
     $events = 0;
@@ -242,10 +246,14 @@ Artisan::command('dmz:satellite:status {name} {status : active or paused}', func
     $this->info("{$name}: {$status}.");
 })->purpose('On the Sun: pause or resume pushing to a satellite');
 
-Artisan::command('dmz:satellite:push {name? : one satellite; none = every active one}', function (SunPush $push, ?string $name = null) {
+Artisan::command('dmz:satellite:push {name? : one satellite; none = every active one that is due} {--due : only satellites whose push interval has passed}', function (SunPush $push, ?string $name = null) {
     $satellites = Satellite::when($name, fn ($q) => $q->where('name', $name), fn ($q) => $q->where('status', 'active'))->orderBy('id')->get();
     $failed = 0;
     foreach ($satellites as $s) {
+        // Each satellite's own push interval (round 3 decision 77).
+        if ($this->option('due') && $s->last_push_at && $s->last_push_at->gt(now()->subSeconds(max(15, (int) $s->push_seconds) - 2))) {
+            continue;
+        }
         $r = $push->push($s);
         if ($r['error']) {
             $failed++;
@@ -267,4 +275,96 @@ Artisan::command('dmz:satellite:list', function (SunPush $push) {
     $this->table(['Name', 'URL', 'Status', 'Schools', 'To send (feed / questions)', 'Last good push', 'Last error'], $rows);
 })->purpose('On the Sun: the satellites and how far each has got');
 
-Schedule::command('dmz:satellite:push')->everyMinute()->withoutOverlapping();
+/*
+ * Round 3 setup commands: enrollment platforms on a satellite (stage 2),
+ * cycle and company settings for satellites (decisions 77, stage 9), the
+ * never-change field keys on the Sun (decision 72). Each change is audited.
+ */
+Artisan::command('dmz:platform:add {name} {schools* : the school IDs its keys may enroll into}', function (string $name, array $schools) {
+    $unknown = array_diff($schools, School::whereIn('uid', $schools)->pluck('uid')->all());
+    if ($unknown) {
+        $this->error('Not schools on this DMZ: '.implode(', ', $unknown));
+
+        return 1;
+    }
+    $platform = Platform::updateOrCreate(['name' => $name], ['school_uids' => array_values(array_unique($schools))]);
+    AuditEntry::record('platform_saved', "platform {$name}", ['schools' => $platform->school_uids]);
+    $this->info("Platform {$name}: may enroll into ".count($platform->school_uids).' school(s). Issue a key with dmz:platform:key.');
+})->purpose('On a satellite: add an enrollment platform (or change its schools)');
+
+Artisan::command('dmz:platform:key {name} {--label=}', function (string $name) {
+    $platform = Platform::where('name', $name)->first();
+    if (! $platform) {
+        $this->error("No platform named {$name}.");
+
+        return 1;
+    }
+    [$key, $token] = PlatformKey::issue($platform, $this->option('label'));
+    AuditEntry::record('platform_key_issued', "platform {$name}", ['prefix' => $key->prefix]);
+    $this->info("Key {$key->prefix} for {$name}. The token, shown this once (send it privately):");
+    $this->line($token);
+})->purpose('On a satellite: issue a Bearer key for a platform (the token is shown once)');
+
+Artisan::command('dmz:platform:revoke {prefix}', function (string $prefix) {
+    $key = PlatformKey::where('prefix', $prefix)->first();
+    if (! $key) {
+        $this->error("No key {$prefix}.");
+
+        return 1;
+    }
+    $key->update(['revoked_at' => now()]);
+    AuditEntry::record('platform_key_revoked', "platform {$key->platform->name}", ['prefix' => $prefix]);
+    $this->info("Revoked {$prefix}.");
+})->purpose('On a satellite: revoke a platform key');
+
+Artisan::command('dmz:platform:status {name} {status : active or suspended}', function (string $name, string $status) {
+    if (! in_array($status, ['active', 'suspended'], true)) {
+        $this->error('Status is active or suspended.');
+
+        return 1;
+    }
+    $n = Platform::where('name', $name)->update(['status' => $status]);
+    AuditEntry::record('platform_status', "platform {$name}", ['status' => $status]);
+    $this->info($n ? "{$name}: {$status}." : "No platform named {$name}.");
+})->purpose('On a satellite: suspend or reactivate a platform');
+
+Artisan::command('dmz:platform:list', function () {
+    $schools = School::pluck('name', 'uid');
+    $this->table(['Platform', 'Status', 'Schools', 'Live keys', 'Requests'], Platform::withCount(['keys as live' => fn ($q) => $q->whereNull('revoked_at')])->orderBy('name')->get()
+        ->map(fn ($p) => [$p->name, $p->status, collect($p->school_uids)->map(fn ($u) => $schools[$u] ?? $u)->implode(', '), $p->live, EnrollmentRequest::where('platform_id', $p->id)->count()]));
+})->purpose('On a satellite: the enrollment platforms');
+
+Artisan::command('dmz:satellite:cycle {name} {seconds : how often the Sun pushes to it (15 or more)}', function (string $name, string $seconds) {
+    if (! ctype_digit($seconds) || (int) $seconds < 15) {
+        $this->error('Seconds: a whole number, 15 or more.');
+
+        return 1;
+    }
+    $n = Satellite::where('name', $name)->update(['push_seconds' => (int) $seconds]);
+    AuditEntry::record('satellite_cycle', "satellite {$name}", ['push_seconds' => (int) $seconds]);
+    $this->info($n ? "{$name}: pushed every {$seconds} seconds." : "No satellite named {$name}.");
+})->purpose('On the Sun: how often a satellite is pushed to (decision 77)');
+
+Artisan::command('dmz:satellite:companies {name} {companies* : company IDs, or "all"}', function (string $name, array $companies) {
+    $value = $companies === ['all'] ? null : array_values(array_unique($companies));
+    $n = Satellite::where('name', $name)->update(['company_ids' => $value === null ? null : json_encode($value)]);
+    AuditEntry::record('satellite_companies', "satellite {$name}", ['companies' => $value]);
+    $this->info($n ? "{$name}: ".($value === null ? 'every company' : 'only '.implode(', ', $value)).'. Students already sent stay until purged.' : "No satellite named {$name}.");
+})->purpose('On the Sun: limit a satellite to companies (round 3 stage 9)');
+
+Artisan::command('dmz:never-change {keys?* : profile field keys; none = show the list} {--clear}', function (array $keys = []) {
+    if ($this->option('clear')) {
+        $keys = [];
+    } elseif ($keys === []) {
+        $list = (array) Setting::get(Setting::NEVER_CHANGE, []);
+        $this->info($list ? 'Never-change fields: '.implode(', ', $list) : 'No never-change fields set.');
+
+        return 0;
+    }
+    Setting::put(Setting::NEVER_CHANGE, array_values(array_unique($keys)));
+    AuditEntry::record('never_change_set', 'setting never_change_keys', ['keys' => $keys]);
+    $this->info($keys ? 'Never-change fields: '.implode(', ', $keys) : 'Never-change fields cleared.');
+})->purpose('On the Sun: the profile field keys that never change (decision 72)');
+
+// Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
+Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();

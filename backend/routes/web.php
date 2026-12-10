@@ -3,11 +3,13 @@
 use App\Http\Controllers\Admin\AuditController;
 use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\DashboardController;
-use App\Http\Controllers\Admin\OversightController;
-use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\Admin\LoginController;
+use App\Http\Controllers\Admin\OversightController;
 use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\PeopleController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\SatelliteController;
 use App\Http\Controllers\Admin\SchoolController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,7 +46,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/consoles/{console}/keys/{key}/revoke', [ConsoleController::class, 'revokeKey']);
         Route::post('/consoles/{console}/scopes', [ConsoleController::class, 'addScope']);
         Route::post('/consoles/{console}/scopes/{scope}/remove', [ConsoleController::class, 'removeScope']);
-        Route::get('/satellites', [\App\Http\Controllers\Admin\SatelliteController::class, 'index'])->name('satellites');
+        Route::get('/satellites', [SatelliteController::class, 'index'])->name('satellites');
+        Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('enrollments');
+        Route::get('/reviews', [EnrollmentController::class, 'reviews'])->name('reviews');
         Route::get('/people', [PeopleController::class, 'index'])->name('people');
         Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);

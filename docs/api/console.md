@@ -465,3 +465,40 @@ with `as`.
 6. If your users manage who sees what, set their rules with
    `PUT /v1/console/access/…`, and pass `as=<user>` on reads made for that
    user.
+
+## Reports to review (round 3 stage 7)
+
+Reports are raised on the Sun and pushed to the satellites: a refused
+enrollment line, a profile value a school did not save, a field that never
+changes arriving with a different value, a possible duplicate student. They
+never carry a value, only the field's key.
+
+Every report call needs `as=<user>`, and that user's access rule must allow
+reports (`"see_reports": true` in `PUT /v1/console/access/{user}`; off by
+default). Without `as`: 403 `as_required`; not allowed: 403
+`reports_not_allowed`. Reports are limited to the console's scope and the
+user's companies, as students are.
+
+- `GET /v1/console/reports?as=…&status=open|resolved&after=&limit=`: the
+  list, oldest first, each with its steps.
+- `GET /v1/console/reports/{uid}?as=…`: one report; records a `viewed` step.
+- `POST /v1/console/reports/{uid}/notes?as=…` with `{"note": "…"}`: adds a
+  note.
+- `POST /v1/console/reports/{uid}/resolve?as=…` with `{"reason": "…"}`:
+  resolves it; the reason is required (422 without one; 409 if already
+  resolved).
+
+A report:
+
+```json
+{"uid": "rpt_…", "kind": "never_change_mismatch", "school": {"uid": "01…", "name": "…"},
+ "dmz_student_id": "dmz_…", "lms_user_id": 501, "company_id": "ACME",
+ "summary": "A field that never changes (ssn) arrived with a different value.",
+ "details": {"receipt": "enr_…", "order_id": "…", "key": "ssn"},
+ "status": "open", "resolution": null, "resolved_by": null, "resolved_at": null,
+ "raised_at": "2026-12-09T20:00:00Z",
+ "events": [{"uid": "rev_…", "action": "raised", "by": "Sun DMZ", "note": null, "at": "…"}]}
+```
+
+Notes and resolutions go up to the Sun on its next push and come back to
+every satellite holding the report.

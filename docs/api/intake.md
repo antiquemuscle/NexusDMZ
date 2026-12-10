@@ -126,3 +126,31 @@ Only privileged console accounts will see question content (decision 19).
 
 The companies on this DMZ, for NexusLMS to cache (decision 34):
 `{"companies": [{"company_id": "HARBOR", "name": "Harbor Insurance"}]}`.
+
+## Round 3: catalog, enrollment inbox, profile values (Sun)
+
+Signed with the school's key like everything above. NexusLMS calls these in
+its cycle (`dmz:cycle`); the Sun never calls in.
+
+- `PUT /v1/catalog` with `{"catalog": {"courses": [...], "packages": [...],
+  "fields": [...], "groups": [...], "unpublished_course_ids": [...],
+  "unpublished_package_ids": [...]}}` → `{"changed": true|false}`. Pushed on
+  to the satellites, which check enrollment lines against it.
+- `GET /v1/inbox?cycle_seconds=60` → `{"items": [{"ref": "inb_…",
+  "order_id", "purchaser", "source", "platform", "satellite", "lines":
+  [...]}]}`. Lines carry their profile values, sensitive ones included,
+  and the company's name. An item is offered again on each cycle until its
+  results arrive. `cycle_seconds` tells the Sun this school's cycle (for
+  `check_again_after`).
+- `POST /v1/inbox/results` with `{"results": [{"ref": "inb_…", "lines":
+  [{"index": 0, "status": "enrolled|seats_added|extended|refused",
+  "message", "login": "new|existing", "lms_user_id", "enrollment_ids",
+  "welcome_email", "company_id", "skipped_values": [{"key", "reason",
+  "differs"}]}]}]}` → `{"done": 1}`. The Sun then deletes the item's
+  sensitive values and raises reports for refusals and skipped values.
+- `PUT /v1/students/profile` with `{"lms_user_id": 501, "dmz_student_id":
+  "dmz_…", "values": {"ssn": {"value": "…", "sensitive": true}}}`: the
+  student's whole profile; sensitive values are kept encrypted; an empty
+  value removes it.
+
+The path is signed without the query string.

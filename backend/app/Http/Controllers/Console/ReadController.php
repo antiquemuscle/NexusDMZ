@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Console;
 
+use App\Models\AccessRule;
 use App\Models\Person;
 use App\Services\ConsoleAccess;
 use App\Services\Feed;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -202,7 +204,7 @@ class ReadController extends ConsoleController
         ]);
     }
 
-    private function enrollmentQuery(ConsoleAccess $access): \Illuminate\Database\Query\Builder
+    private function enrollmentQuery(ConsoleAccess $access): Builder
     {
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
             ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
@@ -227,12 +229,13 @@ class ReadController extends ConsoleController
         ];
     }
 
-    public static function rule(\App\Models\AccessRule $rule): array
+    public static function rule(AccessRule $rule): array
     {
         return [
             'user' => $rule->user,
             'companies' => $rule->companies,
             'see_questions' => $rule->see_questions,
+            'see_reports' => (bool) $rule->see_reports,
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

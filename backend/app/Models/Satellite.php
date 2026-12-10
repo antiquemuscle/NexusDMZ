@@ -12,11 +12,11 @@ class Satellite extends Model
 
     protected $hidden = ['secret'];
 
-    protected $attributes = ['feed_cursor' => 0, 'question_cursor' => 0, 'status' => 'active'];
+    protected $attributes = ['feed_cursor' => 0, 'question_cursor' => 0, 'change_cursor' => 0, 'push_seconds' => 60, 'status' => 'active'];
 
     protected function casts(): array
     {
-        return ['school_uids' => 'array', 'last_push_at' => 'datetime', 'last_ok_at' => 'datetime'];
+        return ['school_uids' => 'array', 'company_ids' => 'array', 'catalog_hashes' => 'array', 'last_push_at' => 'datetime', 'last_ok_at' => 'datetime'];
     }
 
     public function secretValue(): string

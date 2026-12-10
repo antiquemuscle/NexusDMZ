@@ -6,6 +6,7 @@ use App\Models\Person;
 use App\Models\PersonContact;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\Enroll\Reports;
 use App\Support\Normalize;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -66,6 +67,8 @@ class StudentRegistry
                 'first_key' => $first,
                 'last_key' => $last,
             ]);
+            // Same email as a login we already know: the same person, nothing to review.
+            $sameEmail = $match === 'known' && $email !== null && $person->contacts()->where('kind', 'email')->where('value', $email)->exists();
             $this->addContacts($person, $email, $phones);
 
             // Known, through another login (here or in another school): a possible duplicate.
@@ -80,6 +83,13 @@ class StudentRegistry
             // Always on a new login (even when nothing about the person changed):
             // consoles and satellites learn the student is at this school.
             $this->feed->student($person, $school->id);
+            // Round 3 decision 75: a possible duplicate goes to the reporting
+            // channel, unless the new login has an email the person already had.
+            if ($duplicate && ! $sameEmail) {
+                app(Reports::class)->raise('possible_duplicate', $school->id,
+                    'A new login matched a student already known by name or phone, with a different email.',
+                    ['match' => 'known', 'logins' => $person->schoolStudents()->count()], (int) $input['lms_user_id'], $person->dmz_id);
+            }
 
             return ['dmz_student_id' => $person->dmz_id, 'match' => $match, 'possible_duplicate' => $duplicate];
         });

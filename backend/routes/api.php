@@ -1,14 +1,18 @@
 <?php
 
-use App\Http\Controllers\Intake\BankController;
-use App\Http\Controllers\Intake\CompanyController;
-use App\Http\Controllers\Intake\EventController;
-use App\Http\Controllers\Intake\StudentController;
-use App\Http\Controllers\Intake\SunController;
 use App\Http\Controllers\Console\AccessController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\ReadController;
+use App\Http\Controllers\Console\ReportController;
+use App\Http\Controllers\Enroll\EnrollController;
+use App\Http\Controllers\Intake\BankController;
+use App\Http\Controllers\Intake\CompanyController;
+use App\Http\Controllers\Intake\EventController;
+use App\Http\Controllers\Intake\InboxController;
+use App\Http\Controllers\Intake\StudentController;
+use App\Http\Controllers\Intake\SunController;
 use App\Http\Middleware\VerifyConsoleSignature;
+use App\Http\Middleware\VerifyPlatformKey;
 use App\Http\Middleware\VerifySchoolSignature;
 use App\Http\Middleware\VerifySunSignature;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +27,22 @@ Route::middleware(VerifySchoolSignature::class)->group(function () {
     Route::post('/events', [EventController::class, 'store']);
     Route::put('/bank/questions', [BankController::class, 'upsert']);
     Route::get('/companies', [CompanyController::class, 'index']);
+    // Round 3 (Sun): catalog, enrollment inbox and results, profile values.
+    Route::put('/catalog', [InboxController::class, 'catalog']);
+    Route::get('/inbox', [InboxController::class, 'index']);
+    Route::post('/inbox/results', [InboxController::class, 'results']);
+    Route::put('/students/profile', [InboxController::class, 'profile']);
+});
+
+/*
+ * The enrollment API on a satellite (round 3 stage 2): platforms sign in
+ * with a Bearer platform key (docs/api/enrollments.md, format 1).
+ */
+Route::prefix('enroll')->middleware([VerifyPlatformKey::class, 'throttle:enroll'])->group(function () {
+    Route::get('/ping', [EnrollController::class, 'ping']);
+    Route::get('/catalog', [EnrollController::class, 'catalog']);
+    Route::post('/orders', [EnrollController::class, 'store']);
+    Route::get('/orders/{idempotencyKey}', [EnrollController::class, 'show'])->where('idempotencyKey', '[^/]{1,120}');
 });
 
 /*
@@ -44,6 +64,11 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
     Route::get('/access', [AccessController::class, 'index']);
     Route::put('/access/{user}', [AccessController::class, 'update']);
     Route::delete('/access/{user}', [AccessController::class, 'destroy']);
+    // Round 3 stage 7: the reporting channel.
+    Route::get('/reports', [ReportController::class, 'index']);
+    Route::get('/reports/{uid}', [ReportController::class, 'show']);
+    Route::post('/reports/{uid}/notes', [ReportController::class, 'note']);
+    Route::post('/reports/{uid}/resolve', [ReportController::class, 'resolve']);
 });
 
 /*

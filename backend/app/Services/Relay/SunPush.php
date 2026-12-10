@@ -2,17 +2,25 @@
 
 namespace App\Services\Relay;
 
+use App\Models\Catalog;
 use App\Models\Event;
 use App\Models\FeedItem;
+use App\Models\InboundRequest;
 use App\Models\Person;
 use App\Models\Question;
 use App\Models\QuestionVersion;
+use App\Models\Report;
 use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\Enroll\Catalogs;
+use App\Services\Enroll\Reports;
+use App\Services\Enroll\SunInbox;
 use App\Services\Feed;
 use App\Support\Signature;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -35,6 +43,8 @@ class SunPush
 
     public const BATCH = 200;
 
+    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs) {}
+
     /** @return array{sent: int, error: ?string} */
     public function push(Satellite $satellite, int $maxBatches = 25): array
     {
@@ -45,6 +55,7 @@ class SunPush
         try {
             $sent = 0;
             $this->schoolCache = []; // names may have changed since the last run
+            $this->companyCache = [];
             $schools = $satellite->schoolIds();
             for ($i = 0; $i < $maxBatches; $i++) {
                 [$items, $last] = $this->feedItems($satellite, $schools);
@@ -67,6 +78,20 @@ class SunPush
                 }
                 $satellite->update(['question_cursor' => $last]);
                 $sent += count($items);
+            }
+            // Round 3: catalogs, enrollment updates and reports, then a last
+            // batch that is always sent so the satellite can hand up what
+            // waits for the Sun (decision 52: it never calls the Sun).
+            for ($i = 0; $i < $maxBatches; $i++) {
+                [$items, $cursor, $catalogHashes, $more] = $this->controlItems($satellite, $schools);
+                if ($error = $this->send($satellite, $items)) {
+                    return $this->failed($satellite, $sent, $error);
+                }
+                $satellite->update(['change_cursor' => $cursor, 'catalog_hashes' => $catalogHashes]);
+                $sent += count($items);
+                if (! $more) {
+                    break;
+                }
             }
             $satellite->update(['last_push_at' => now(), 'last_ok_at' => now(), 'last_error' => null]);
 
@@ -94,6 +119,9 @@ class SunPush
         }
         $items = [];
         foreach ($rows as $row) {
+            if ($row->type !== 'student.purged' && ! $this->companyAllows($satellite, $row->dmz_id)) {
+                continue;
+            }
             $item = match (true) {
                 $row->type === 'student.purged' => ['kind' => 'purge', 'dmz_id' => $row->dmz_id],
                 $row->type === 'student.updated' => $this->student($row->dmz_id, $schools),
@@ -147,7 +175,7 @@ class SunPush
             'id' => $event->source_event_id,
             'type' => $event->type,
             'format_version' => $event->format_version,
-            'occurred_at' => \Illuminate\Support\Carbon::parse($event->occurred_at)->toIso8601ZuluString(),
+            'occurred_at' => Carbon::parse($event->occurred_at)->toIso8601ZuluString(),
             'payload' => $event->payload,
         ];
     }
@@ -181,6 +209,93 @@ class SunPush
         return [$items, $rows->last()->id];
     }
 
+    /**
+     * Catalogs that changed for this satellite, then enrollment updates and
+     * reports past its change position, in order.
+     *
+     * @return array{0: list<array>, 1: int, 2: array, 3: bool} items, new change position, catalog hashes, more to come
+     */
+    private function controlItems(Satellite $satellite, ?array $schools): array
+    {
+        $items = [];
+        $hashes = (array) ($satellite->catalog_hashes ?? []);
+        $catalogs = Catalog::when($schools !== null, fn ($q) => $q->whereIn('school_id', $schools))->get();
+        foreach ($catalogs as $c) {
+            if (($hashes[$c->school_id] ?? null) !== $c->hash) {
+                $items[] = ['kind' => 'catalog', 'school' => $this->school($c->school_id), 'data' => $this->catalogs->forPush($c)];
+                $hashes[$c->school_id] = $c->hash;
+            }
+        }
+
+        $cursor = (int) $satellite->change_cursor;
+        $inbound = InboundRequest::where('satellite_id', $satellite->id)->where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
+        // Sent again for two minutes after any change: a change whose
+        // position was taken before an earlier one committed is never lost
+        // (applying an update or report twice changes nothing).
+        $recent = InboundRequest::where('satellite_id', $satellite->id)->where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get();
+        $reports = Report::with(['school', 'events'])->where('seq', '>', $cursor)
+            ->when($schools !== null, fn ($q) => $q->whereIn('school_id', $schools))
+            ->when($satellite->company_ids !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('company_id')->orWhereIn('company_id', $satellite->company_ids)))
+            ->orderBy('seq')->limit(self::BATCH)->get();
+        // Only as far as both lists are complete, so nothing is skipped.
+        $cut = min($inbound->count() === self::BATCH ? $inbound->last()->seq : PHP_INT_MAX, $reports->count() === self::BATCH ? $reports->last()->seq : PHP_INT_MAX);
+        $changes = $inbound->map(fn ($r) => [$r->seq, SunInbox::update($r)])
+            ->concat($reports->map(fn ($r) => [$r->seq, ['kind' => 'report'] + Reports::data($r)]))
+            ->filter(fn ($c) => $c[0] <= $cut)->sortBy(fn ($c) => $c[0])->values();
+        foreach ($recent as $r) {
+            $items[] = SunInbox::update($r);
+        }
+        foreach ($changes as [$seq, $item]) {
+            $items[] = $item;
+            $cursor = max($cursor, (int) $seq);
+        }
+        $more = $cut !== PHP_INT_MAX;
+        if (! $more) {
+            // Nothing past these in either list: the position moves to the end of the sequence read.
+            $cursor = max($cursor, (int) (InboundRequest::where('satellite_id', $satellite->id)->max('seq') ?? 0));
+            $cursor = max($cursor, (int) ($reports->last()?->seq ?? 0));
+        }
+
+        return [$items, $cursor, $hashes, $more];
+    }
+
+    /**
+     * Company filtering on the push (round 3 stage 9): a satellite limited
+     * to companies only gets students in those companies' groups or with an
+     * enrollment for one of them. Without a limit, everyone.
+     */
+    private function companyAllows(Satellite $satellite, ?string $dmzId): bool
+    {
+        $allowed = $satellite->company_ids;
+        if ($allowed === null) {
+            return true;
+        }
+        if ($dmzId === null) {
+            return false;
+        }
+
+        return $this->companyCache[$dmzId] ??= DB::table('people')->where('dmz_id', $dmzId)
+            ->where(fn ($q) => $q->whereExists(fn ($e) => $e->selectRaw('1')->from('group_memberships')->join('groups', 'groups.id', '=', 'group_memberships.group_id')
+                ->whereColumn('group_memberships.person_id', 'people.id')->whereNull('group_memberships.left_at')->whereIn('groups.company_id', $allowed))
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('enrollments')->whereColumn('enrollments.person_id', 'people.id')->whereIn('enrollments.company_id', $allowed)))
+            ->exists();
+    }
+
+    /** @var array<string, bool> */
+    private array $companyCache = [];
+
+    /** The cycles a satellite passes on to platforms (decision 78). */
+    private function meta(Satellite $satellite): array
+    {
+        $schools = $satellite->schoolIds();
+
+        return [
+            'push_seconds' => (int) $satellite->push_seconds,
+            'schools' => School::when($schools !== null, fn ($q) => $q->whereIn('id', $schools))->get()
+                ->mapWithKeys(fn (School $s) => [$s->uid => (int) ($s->cycle_seconds ?: 60)])->all(),
+        ];
+    }
+
     /** @var array<int, array{uid: string, name: string}> */
     private array $schoolCache = [];
 
@@ -192,7 +307,7 @@ class SunPush
     /** @return string|null the error, or null when the satellite took the batch */
     private function send(Satellite $satellite, array $items): ?string
     {
-        $body = json_encode(['format_version' => '1', 'items' => $items], JSON_UNESCAPED_SLASHES);
+        $body = json_encode(['format_version' => '1', 'meta' => $this->meta($satellite), 'items' => $items], JSON_UNESCAPED_SLASHES);
         try {
             $response = Http::withHeaders(Signature::headers($satellite->key_id, $satellite->secretValue(), 'POST', self::PATH, $body) + ['Accept' => 'application/json'])
                 ->withBody($body, 'application/json')->timeout(60)
@@ -201,7 +316,14 @@ class SunPush
             return 'Could not reach the satellite: '.$e->getMessage();
         }
 
-        return $response->successful() ? null : "The satellite answered {$response->status()}: ".mb_substr($response->body(), 0, 500);
+        if (! $response->successful()) {
+            return "The satellite answered {$response->status()}: ".mb_substr($response->body(), 0, 500);
+        }
+        // What the satellite hands up (round 3 stages 3, 7).
+        $this->inbox->collect($satellite, (array) $response->json('enrollments', []));
+        $this->reports->applyFromSatellite((array) $response->json('report_events', []));
+
+        return null;
     }
 
     private function failed(Satellite $satellite, int $sent, string $error): array
