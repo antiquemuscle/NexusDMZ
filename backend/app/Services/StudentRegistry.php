@@ -44,8 +44,14 @@ class StudentRegistry
             $email = Normalize::email($input['email'] ?? null);
             $phones = array_values(array_unique(array_filter(array_map([Normalize::class, 'phone'], $input['phones'] ?? []))));
 
+            $link = $input['account_link'] ?? null;
             $existing = SchoolStudent::where('school_id', $school->id)->where('lms_user_id', $input['lms_user_id'])->first();
             if ($existing) {
+                if ($link && $existing->account_link !== $link) {
+                    $existing->update(['account_link' => $link]);
+                    $this->clearLinkedDuplicates($existing->person_id, $link);
+                    $existing->refresh();
+                }
                 // A login already registered: keep its person, refresh its contacts.
                 $person = $existing->person;
                 $before = Feed::studentData($person);
@@ -58,7 +64,9 @@ class StudentRegistry
                 return ['dmz_student_id' => $person->dmz_id, 'match' => $existing->match, 'possible_duplicate' => $existing->possible_duplicate_at !== null && $existing->duplicate_resolution === null];
             }
 
-            $person = $this->find($first, $last, $email, $phones);
+            // A linked account (conjoined schools, NexusLMS intent/34): the person its other logins are.
+            $linked = $link ? (SchoolStudent::where('account_link', $link)->first() ?? $this->linkedLogin($input['linked_logins'] ?? [])) : null;
+            $person = $linked?->person ?? $this->find($first, $last, $email, $phones);
             $match = $person ? 'known' : 'new';
             $person ??= Person::create([
                 'dmz_id' => 'dmz_'.strtolower((string) Str::ulid()),
@@ -71,15 +79,22 @@ class StudentRegistry
             $sameEmail = $match === 'known' && $email !== null && $person->contacts()->where('kind', 'email')->where('value', $email)->exists();
             $this->addContacts($person, $email, $phones);
 
-            // Known, through another login (here or in another school): a possible duplicate.
-            $duplicate = $match === 'known';
+            // Known, through another login (here or in another school): a possible duplicate,
+            // unless it is the same linked account.
+            $duplicate = $match === 'known' && ! $linked;
             SchoolStudent::create([
                 'school_id' => $school->id,
                 'lms_user_id' => $input['lms_user_id'],
                 'person_id' => $person->id,
                 'match' => $match,
                 'possible_duplicate_at' => $duplicate ? now() : null,
+                'account_link' => $link,
             ]);
+            if ($link) {
+                // Its other logins may have registered first and been flagged.
+                $this->clearLinkedDuplicates($person->id, $link);
+                $duplicate = $duplicate && SchoolStudent::where('school_id', $school->id)->where('lms_user_id', $input['lms_user_id'])->value('possible_duplicate_at') !== null;
+            }
             // Always on a new login (even when nothing about the person changed):
             // consoles and satellites learn the student is at this school.
             $this->feed->student($person, $school->id);
@@ -93,6 +108,28 @@ class StudentRegistry
 
             return ['dmz_student_id' => $person->dmz_id, 'match' => $match, 'possible_duplicate' => $duplicate];
         });
+    }
+
+    /** One of the account's other logins already registered (whichever school's arrived first). */
+    private function linkedLogin(array $logins): ?SchoolStudent
+    {
+        foreach ($logins as $l) {
+            $found = SchoolStudent::join('schools', 'schools.id', '=', 'school_students.school_id')
+                ->where('schools.uid', $l['school_uid'])->where('school_students.lms_user_id', $l['lms_user_id'])
+                ->select('school_students.*')->first();
+            if ($found) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /** Logins of one person with the same linked account are not duplicates of each other. */
+    private function clearLinkedDuplicates(int $personId, string $link): void
+    {
+        SchoolStudent::where('person_id', $personId)->where('account_link', $link)->whereNotNull('possible_duplicate_at')
+            ->whereNull('duplicate_resolution')->update(['possible_duplicate_at' => null]);
     }
 
     /** @param list<string> $phones */

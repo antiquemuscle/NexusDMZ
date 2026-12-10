@@ -71,6 +71,20 @@ Names ignore case and spacing. Emails are compared lower-case. Phones are
 compared as digits, with `1` added to 10-digit numbers. Any of a person's
 phones or emails may match. No phone means no match.
 
+**Linked accounts** (NexusLMS conjoined schools, intent/34 stage 3,
+2026-12-10): a student at conjoined schools has one login per school, all
+one account. Their registrations add:
+
+```json
+{ "account_link": "01kx…", "linked_logins": [ { "school_uid": "01ab…", "lms_user_id": 812 } ] }
+```
+
+A new login with a link is the person of any login already registered with
+the same `account_link`, or of any of its `linked_logins`, whatever its
+names, email or phone, and is **never a possible duplicate**. Logins of one
+person with the same link clear each other's duplicate flag. Without a
+link the matching rules above are unchanged.
+
 ## `POST /v1/events`
 
 Up to 500 events per request:

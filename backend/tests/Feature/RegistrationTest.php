@@ -56,4 +56,30 @@ class RegistrationTest extends IntakeTestCase
         $id = $this->register(10, 'Dana', 'Reyes', null, ['7135550101', '8325550199'])->json('dmz_student_id');
         $this->register(11, 'Dana', 'Reyes', null, ['832.555.0199'])->assertJsonPath('dmz_student_id', $id);
     }
+
+    public function test_logins_of_one_linked_account_are_one_person_and_not_duplicates(): void
+    {
+        $link = '01linktest0000000000000001';
+        // No phone: name and email alone never match (decision 32), so only the link joins them.
+        $send = fn (int $user, ?string $link, array $others = [], ?array $key = null) => $this->signed('POST', '/v1/students/register', [
+            'format_version' => '1', 'lms_user_id' => $user, 'first_name' => 'Dana', 'last_name' => 'Reyes', 'email' => 'dana@example.com',
+            'phones' => [], 'account_link' => $link, 'linked_logins' => $others,
+        ], $key[0] ?? null, $key[1] ?? null);
+        [, $k2, $s2] = $this->connectSchool('01abcdefghjkmnpqrstvwxyz02', 'Other School');
+        [, $k3, $s3] = $this->connectSchool('01abcdefghjkmnpqrstvwxyz03', 'Third School');
+
+        // The first school's login registered before the schools were conjoined.
+        $id = $send(10, null)->json('dmz_student_id');
+        // The second school's new linked row arrives before the first's link: found through its other login.
+        $send(20, $link, [['school_uid' => '01abcdefghjkmnpqrstvwxyz01', 'lms_user_id' => 10]], [$k2, $s2])
+            ->assertJsonPath('dmz_student_id', $id)->assertJsonPath('possible_duplicate', false);
+        $send(10, $link, [['school_uid' => '01abcdefghjkmnpqrstvwxyz02', 'lms_user_id' => 20]])->assertJsonPath('possible_duplicate', false);
+        // A third row: found by the link.
+        $send(30, $link, [], [$k3, $s3])->assertJsonPath('dmz_student_id', $id)->assertJsonPath('possible_duplicate', false);
+        $this->assertSame(0, SchoolStudent::whereNotNull('possible_duplicate_at')->count());
+        $this->assertSame(3, SchoolStudent::where('account_link', $link)->count());
+
+        // Without a link the same details are still a new person (the rules are unchanged).
+        $this->assertNotSame($id, $send(40, null, [], [$k3, $s3])->json('dmz_student_id'));
+    }
 }
