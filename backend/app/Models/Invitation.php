@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\Seats;
+use App\Support\Seq;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -22,6 +24,22 @@ class Invitation extends Model
 
     /** Microseconds kept: the newest state wins between DMZs. */
     protected $dateFormat = 'Y-m-d H:i:s.u';
+
+    /**
+     * A change marked for the Sun, made where there is no Sun to hand it to
+     * (on the Sun itself, or a DMZ standing alone), is ready to push down
+     * at once: found in the round 6 live test, an invitation written on the
+     * Sun never reached its satellites.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Invitation $i) {
+            if ($i->pending_handup && Seats::isSun()) {
+                $i->pending_handup = false;
+                $i->seq = Seq::next();
+            }
+        });
+    }
 
     protected function casts(): array
     {

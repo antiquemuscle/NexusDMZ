@@ -15,11 +15,15 @@ use App\Models\PlatformKey;
 use App\Models\Satellite;
 use App\Models\Seat;
 use App\Models\SunKey;
+use App\Models\User;
 use App\Services\CompanyLinks;
 use App\Services\Keys;
 use App\Services\Relay\Handup;
+use App\Services\Relay\SunPush;
 use App\Support\Signature;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
@@ -234,12 +238,35 @@ class Round6Test extends IntakeTestCase
         $this->assertFalse(CompanyLink::sole()->pending_handup);
     }
 
+    public function test_an_invitation_written_on_the_sun_is_pushed_to_satellites(): void
+    {
+        $this->group();
+        $this->asConsole('POST', '/v1/console/invitations?as=seats@example.test', ['format_version' => '1', 'invitation_id' => 'LNS-2026-SUN-0001', 'company_id' => 'GWFS',
+            'email' => 'test.student@example.test', 'first_name' => 'Test', 'last_name' => 'Student',
+            'lines' => [['school_id' => $this->school->uid, 'type' => 'course', 'course_id' => 2, 'lms_group_id' => 7]]])->assertCreated();
+        $inv = Invitation::sole();
+        $this->assertFalse($inv->pending_handup, 'no Sun to hand it to');
+        $this->assertNotNull($inv->seq);
+
+        $satellite = Satellite::create(['name' => 'testdmz', 'url' => 'https://testdmz.example.test', 'key_id' => 'sun_k', 'secret' => Crypt::encryptString(str_repeat('s', 48))]);
+        $sent = [];
+        Http::fake(function ($r) use (&$sent) {
+            foreach (json_decode($r->body(), true)['items'] as $item) {
+                $sent[] = $item['kind'].':'.($item['data']['uid'] ?? '');
+            }
+
+            return Http::response(['applied' => 1]);
+        });
+        app(SunPush::class)->push($satellite);
+        $this->assertContains('invitation:LNS-2026-SUN-0001', $sent);
+    }
+
     public function test_the_admin_page_shows_seats_and_links(): void
     {
         $this->group('GWFS');
         $uid = $this->issue()->json('data.seat_ids.0');
         $this->asConsole('POST', '/v1/console/company-links?as=seats@example.test', ['format_version' => '1', 'kind' => 'group', 'school_id' => $this->school->uid, 'lms_group_id' => 7, 'company_id' => 'PROSEGUR'])->assertCreated();
-        $admin = \App\Models\User::create(['name' => 'Admin', 'email' => 'admin@example.com', 'password' => \Illuminate\Support\Facades\Hash::make('correct horse battery')]);
+        $admin = User::create(['name' => 'Admin', 'email' => 'admin@example.com', 'password' => Hash::make('correct horse battery')]);
         $this->actingAs($admin)->get('/admin/invitations')->assertOk()->assertSee($uid)->assertSee('PROSEGUR')->assertSee('pending');
     }
 }

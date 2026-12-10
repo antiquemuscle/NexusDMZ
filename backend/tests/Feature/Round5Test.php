@@ -12,6 +12,7 @@ use App\Models\Invitation;
 use App\Models\Platform;
 use App\Models\PlatformKey;
 use App\Models\Satellite;
+use App\Models\SunKey;
 use App\Models\User;
 use App\Services\Enroll\Invitations;
 use App\Services\Enroll\SunInbox;
@@ -63,6 +64,12 @@ class Round5Test extends IntakeTestCase
         AccessRule::create(['user' => 'inviter@example.test', 'companies' => null, 'see_questions' => false, 'invitations' => true]);
     }
 
+    /** This DMZ hands up to a Sun (it holds a Sun key). */
+    private function asSatellite(): void
+    {
+        SunKey::create(['key_id' => 'sunk_test', 'secret' => Crypt::encryptString(str_repeat('k', 48))]);
+    }
+
     private function asConsole(string $method, string $uri, array $body = []): TestResponse
     {
         $json = $method === 'GET' ? '' : json_encode($body);
@@ -96,6 +103,7 @@ class Round5Test extends IntakeTestCase
 
     public function test_only_an_allowed_console_user_writes_invitations_and_values_are_checked(): void
     {
+        $this->asSatellite();
         $this->asConsole('POST', '/v1/console/invitations', $this->invitation())->assertForbidden()->assertJsonPath('error', 'as_required');
         $this->asConsole('POST', '/v1/console/invitations?as=viewer@example.test', $this->invitation())->assertForbidden()->assertJsonPath('error', 'invitations_not_allowed');
         Console::query()->update(['invites' => false]);
@@ -157,6 +165,7 @@ class Round5Test extends IntakeTestCase
     /** The whole trip: console → satellite → (onboarding) → Sun → school → Sun → satellite. */
     public function test_an_order_from_an_invitation_goes_up_and_settles_the_invitation(): void
     {
+        $this->asSatellite();
         $this->writeInvitation();
         $order = ['format_version' => '1', 'order_id' => 'LNS-2026-TEST-0001', 'idempotency_key' => 'LNS-2026-TEST-0001', 'source' => 'onboarding', 'invitation_id' => 'LNS-2026-TEST-0001', 'line_items' => [
             ['school_id' => $this->school->uid, 'type' => 'course', 'course_id' => 2, 'email' => 'test.student@example.test', 'first_name' => 'Test', 'last_name' => 'Student', 'company_id' => 'OTHER', 'profile' => ['ssn' => '900-12-3456']],
