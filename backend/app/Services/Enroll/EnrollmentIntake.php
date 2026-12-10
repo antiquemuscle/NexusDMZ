@@ -76,6 +76,14 @@ class EnrollmentIntake
                     }
                 }
             }
+            // A sponsored line with no EAN takes order_id, the EAN on onboarding orders (user, 2026-12-10).
+            if (! filled($item['ean'] ?? null)) {
+                $orderId = trim((string) $body['order_id']);
+                if (Catalogs::company($item['company_id'] ?? null) !== Catalogs::RETAIL
+                    && strlen($orderId) <= 32 && preg_match('/^[A-Za-z0-9._-]+$/', $orderId)) {
+                    $item['ean'] = $orderId;
+                }
+            }
             [$line, $secret, $refusal] = $this->line($i, $item, in_array($item['school_id'], $allowed, true), $school, $catalog);
             if ($invitation && ! $refusal && ($problem = Invitations::lineProblem($invitation, $item))) {
                 [$secret, $refusal] = [[], $problem];

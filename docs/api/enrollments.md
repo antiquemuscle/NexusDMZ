@@ -183,7 +183,10 @@ For the schools in the student's authorization (the EAN's courses):
   spelling is still accepted and read as `RETAIL`.)
 - `ean` (2026-12-10): the EAN the enrollment comes with, up to 32 letters,
   digits, `.`, `_` or `-`. Send it on the order (every line's) or on a line
-  (that line's own). It is stored with the student's enrollment in
+  (that line's own). **Left out, a line with a sponsoring `company_id`
+  takes the order's `order_id` as its EAN** (the EAN is the `order_id` on
+  onboarding orders); a RETAIL line never does. It is stored with the
+  student's enrollment in
   NexusLMS and at the DMZ. **No EAN means the course is RETAIL**: a course
   the student pays for themselves. An EAN is the sponsoring company's
   consent to see that course; other companies see a course only with the
@@ -329,7 +332,7 @@ for _ in range(40):
       lines shown with their message.
 - [ ] Waits `check_again_after` seconds between lookups (no fixed interval).
 - [ ] `company_id` on every line; `RETAIL` for a student with no company.
-- [ ] `ean` on the order (or each line) for every EAN enrollment; leave it out only for RETAIL.
+- [ ] The EAN as `order_id` (sponsored lines take it as their `ean`), or `ean` sent explicitly; RETAIL lines have no company.
 - [ ] Test values only (section 11) until real enrollments start.
 - [ ] Tested on `testdmz.lexainova.com` before any client satellite.
 

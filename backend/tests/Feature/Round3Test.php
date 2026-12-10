@@ -93,6 +93,17 @@ class Round3Test extends IntakeTestCase
         $this->enroll('POST', '/v1/enroll/orders', $this->order('kean2', [$this->line()]) + ['ean' => 'not an ean!'])->assertStatus(422);
     }
 
+    public function test_a_sponsored_line_without_an_ean_takes_the_order_id(): void
+    {
+        // User 2026-12-10: onboarding sends the EAN as order_id; a RETAIL line never takes it.
+        $body = $this->order('kord', [$this->line(), $this->line(['course_id' => 4, 'company_id' => null])]);
+        $body['order_id'] = 'TST-2026-AB12-CD34';
+        $receipt = $this->enroll('POST', '/v1/enroll/orders', $body)->assertStatus(202)->json('receipt');
+        $lines = EnrollmentRequest::where('receipt', $receipt)->first()->lines;
+        $this->assertSame('TST-2026-AB12-CD34', $lines[0]['ean']);
+        $this->assertNull($lines[1]['ean'] ?? null);
+    }
+
     public function test_an_order_is_checked_line_by_line_and_is_idempotent(): void
     {
         $r = $this->enroll('POST', '/v1/enroll/orders', $this->order('k1', [
