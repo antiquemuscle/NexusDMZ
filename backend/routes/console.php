@@ -24,6 +24,7 @@ use App\Services\CompanyLinks;
 use App\Services\Feed;
 use App\Services\Keys;
 use App\Services\Purge;
+use App\Services\Relay\Heartbeat;
 use App\Services\Relay\SunPush;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -274,9 +275,10 @@ Artisan::command('dmz:satellite:list', function (SunPush $push) {
     $rows = Satellite::orderBy('id')->get()->map(function (Satellite $s) use ($push) {
         $b = $push->backlog($s);
 
-        return [$s->name, $s->url, $s->status, $s->school_uids ? implode(' ', $s->school_uids) : 'every school', "{$b['feed']} / {$b['questions']}", $s->last_ok_at?->toDateTimeString() ?? '-', $s->last_error ? mb_substr($s->last_error, 0, 60) : ''];
+        return [$s->name, $s->url, $s->status, $s->school_uids ? implode(' ', $s->school_uids) : 'every school', "{$b['feed']} / {$b['questions']}", $s->last_ok_at?->toDateTimeString() ?? '-',
+            ($s->heartbeat_at?->toDateTimeString() ?? '-')." (missed {$s->missed_beats} in a row; {$s->beats_ok} ok / {$s->beats_missed} missed)", $s->last_error ? mb_substr($s->last_error, 0, 60) : ''];
     });
-    $this->table(['Name', 'URL', 'Status', 'Schools', 'To send (feed / questions)', 'Last good push', 'Last error'], $rows);
+    $this->table(['Name', 'URL', 'Status', 'Schools', 'To send (feed / questions)', 'Last good push', 'Last heartbeat', 'Last error'], $rows);
 })->purpose('On the Sun: the satellites and how far each has got');
 
 /*
@@ -376,6 +378,33 @@ Artisan::command('dmz:alerts:check', function (BacklogAlerts $alerts) {
     $this->info("Backlog events: {$r['watching']} watched, {$r['sent']} message(s) sent, {$r['archived']} archived.");
 })->purpose('Check for backlog events (offline hops with something waiting) and send alerts');
 Schedule::command('dmz:alerts:check')->hourly()->withoutOverlapping();
+
+// Heartbeat (user, 2026-12-10): every 15 seconds the Sun pings each active satellite and counts the
+// beats; alerts follow the thresholds set on the Sun (missed beats in a row), checked after each beat.
+Artisan::command('dmz:heartbeat', function (Heartbeat $heartbeat, BacklogAlerts $alerts) {
+    $beat = $heartbeat->beat();
+    if ($beat !== []) {
+        $alerts->check();
+    }
+    foreach ($beat as $name => $ok) {
+        $this->line(($ok ? 'answered  ' : 'MISSED    ').$name);
+    }
+})->purpose('On the Sun: one heartbeat to every active satellite, then check alerts');
+Schedule::command('dmz:heartbeat')->everyFifteenSeconds()->withoutOverlapping();
+
+Artisan::command('dmz:heartbeat:thresholds {--warning= : missed beats in a row before an alert} {--critical= : missed beats in a row before a critical alert} {--satellite= : one satellite (none = the Sun\'s own, for every satellite)} {--clear : the satellite goes back to the Sun\'s thresholds}', function () {
+    $sat = $this->option('satellite') ? Satellite::where('name', $this->option('satellite'))->firstOrFail() : null;
+    if ($sat && $this->option('clear')) {
+        $sat->update(['heartbeat_warning' => null, 'heartbeat_critical' => null]);
+        AuditEntry::record('heartbeat_thresholds', "satellite {$sat->name}", ['cleared' => true]);
+    } elseif ($this->option('warning') !== null || $this->option('critical') !== null) {
+        $now = $sat ? Heartbeat::thresholdsFor($sat) : Heartbeat::thresholds();
+        Heartbeat::setThresholds((int) ($this->option('warning') ?? $now['warning']), (int) ($this->option('critical') ?? $now['critical']), $sat);
+    }
+    $t = $sat ? Heartbeat::thresholdsFor($sat->fresh()) : Heartbeat::thresholds();
+    $s = Heartbeat::SECONDS;
+    $this->info(($sat ? $sat->name : 'Every satellite').": alert after {$t['warning']} missed beats in a row (".($t['warning'] * $s)." s), critical after {$t['critical']} (".($t['critical'] * $s).' s).');
+})->purpose('On the Sun: show or set how many missed heartbeats are allowed');
 
 // Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();

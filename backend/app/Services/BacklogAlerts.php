@@ -14,7 +14,9 @@ use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SunKey;
 use App\Models\User;
+use App\Services\Relay\Heartbeat;
 use App\Services\Relay\SunPush;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -78,18 +80,26 @@ class BacklogAlerts
     public function conditions(): array
     {
         $found = [];
-        // A satellite counts as offline once it has gone a few of its own intervals without a good push.
+        // Satellites (heartbeat, user 2026-12-10): levels come from the missed beats in a row against the
+        // thresholds set on the Sun, not from days. A satellite that answers but refuses every push is
+        // measured the same way, in beat-lengths since its last good push, while something waits for it.
         foreach (Satellite::where('status', 'active')->get() as $s) {
-            $grace = now()->subSeconds(max(300, 5 * (int) $s->push_seconds));
-            $lastOk = $s->last_ok_at ?? $s->created_at;
-            if ($lastOk->gt($grace)) {
-                continue;
-            }
+            $t = Heartbeat::thresholdsFor($s);
             $b = $this->push->backlog($s);
             $updates = InboundRequest::where('satellite_id', $s->id)->where('seq', '>', (int) $s->change_cursor)->count();
             $backlog = array_filter(['records' => $b['feed'], 'question versions' => $b['questions'], 'enrollment updates' => $updates]);
-            if ($backlog) {
-                $found["satellite:{$s->id}"] = ['kind' => 'satellite_unreachable', 'name' => $s->name.' ('.$s->url.')', 'since' => $lastOk, 'backlog' => $backlog, 'error' => $s->last_error];
+            if ((int) $s->missed_beats >= $t['warning']) {
+                $found["satellite:{$s->id}"] = ['kind' => 'satellite_unreachable', 'name' => $s->name.' ('.$s->url.')',
+                    'since' => $s->heartbeat_at ?? $s->created_at, 'backlog' => $backlog + ['missed heartbeats in a row' => (int) $s->missed_beats],
+                    'error' => $s->last_beat_error, 'level' => $s->missed_beats >= $t['critical'] ? 'critical' : 'warning'];
+
+                continue;
+            }
+            $lastOk = $s->last_ok_at ?? $s->created_at;
+            $beatsSince = intdiv((int) $lastOk->diffInSeconds(now()), Heartbeat::SECONDS);
+            if ((int) $s->missed_beats === 0 && $s->last_error && $backlog && $beatsSince >= $t['warning']) { // it answers the heartbeat
+                $found["satellite_push:{$s->id}"] = ['kind' => 'satellite_refusing', 'name' => $s->name.' ('.$s->url.')', 'since' => $lastOk,
+                    'backlog' => $backlog, 'error' => $s->last_error, 'level' => $beatsSince >= $t['critical'] ? 'critical' : 'warning'];
             }
         }
         // A school with items waiting for it and no collection since.
@@ -128,14 +138,16 @@ class BacklogAlerts
                 'subject_name' => $c['name'], 'offline_since' => $c['since']]);
         $alert->fill(['subject_name' => $c['name'], 'backlog' => $c['backlog'], 'last_error' => $c['error']])->save();
         $days = $alert->offline_since->diffInDays(now());
+        // A condition may bring its own level (the satellite heartbeat); otherwise days decide.
+        $wanted = array_key_exists('level', $c) ? $c['level'] : ($days >= self::CRITICAL_DAYS ? 'critical' : ($days >= self::WARN_DAYS ? 'warning' : null));
 
-        if ($days >= self::CRITICAL_DAYS && $alert->level !== 'critical') {
+        if ($wanted === 'critical' && $alert->level !== 'critical') {
             $alert->update(['level' => 'critical', 'critical_at' => now(), 'answered_at' => null, 'answered_by' => null]);
             AuditEntry::record('alert_critical', "alert {$alert->uid}", ['kind' => $alert->kind, 'subject' => $alert->subject_name, 'backlog' => $c['backlog']], 'NexusDMZ');
 
             return $this->send($alert, 'critical');
         }
-        if ($days >= self::WARN_DAYS && $alert->level === null) {
+        if ($wanted !== null && $alert->level === null) {
             $alert->update(['level' => 'warning', 'warned_at' => now()]);
             AuditEntry::record('alert_raised', "alert {$alert->uid}", ['kind' => $alert->kind, 'subject' => $alert->subject_name, 'backlog' => $c['backlog']], 'NexusDMZ');
 
@@ -175,16 +187,21 @@ class BacklogAlerts
     public function text(Alert $alert, string $type): string
     {
         $days = $alert->offline_since->diffInDays(now());
+        $beats = (int) (($alert->backlog ?? [])['missed heartbeats in a row'] ?? 0);
         $what = match ($alert->kind) {
-            'satellite_unreachable' => "The Sun has not reached the satellite {$alert->subject_name} since {$alert->offline_since->toDayDateTimeString()} UTC.",
+            'satellite_unreachable' => "The satellite {$alert->subject_name} has not answered the Sun's heartbeat since {$alert->offline_since->toDayDateTimeString()} UTC ({$beats} beats in a row, one every ".Heartbeat::SECONDS.' seconds).',
+            'satellite_refusing' => "The satellite {$alert->subject_name} answers the heartbeat but has refused the Sun's pushes since {$alert->offline_since->toDayDateTimeString()} UTC.",
             'school_not_cycling' => "The school {$alert->subject_name} has not collected what waits for it at the Sun since {$alert->offline_since->toDayDateTimeString()} UTC.",
             default => "This satellite has had no push from the Sun since {$alert->offline_since->toDayDateTimeString()} UTC.",
         };
         $backlog = collect($alert->backlog ?? [])->map(fn ($n, $k) => "{$n} {$k}")->implode(', ');
+        $for = in_array($alert->kind, ['satellite_unreachable', 'satellite_refusing'], true)
+            ? 'since '.$alert->offline_since->diffForHumans(now(), CarbonInterface::DIFF_ABSOLUTE)
+            : "for {$days} days";
         $lead = match ($type) {
-            'critical' => "CRITICAL: offline for {$days} days.",
-            'reminder' => ($alert->level === 'critical' ? 'CRITICAL, not yet answered' : 'Not yet answered').": offline for {$days} days.",
-            default => "Offline for {$days} days.",
+            'critical' => "CRITICAL: offline {$for}.",
+            'reminder' => ($alert->level === 'critical' ? 'CRITICAL, not yet answered' : 'Not yet answered').": offline {$for}.",
+            default => "Offline {$for}.",
         };
 
         return trim("{$lead}\n\n{$what}\nWaiting: {$backlog}.".($alert->last_error ? "\nLast error: ".Str::limit($alert->last_error, 300) : '')

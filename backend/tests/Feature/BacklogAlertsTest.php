@@ -11,8 +11,11 @@ use App\Models\Satellite;
 use App\Models\SunKey;
 use App\Models\User;
 use App\Services\BacklogAlerts;
+use App\Services\Relay\Heartbeat;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /** Backlog alerts (user, 2026-12-09): day 3, day 7 critical, daily reminders until answered, archived when cleared. */
 class BacklogAlertsTest extends IntakeTestCase
@@ -40,46 +43,72 @@ class BacklogAlertsTest extends IntakeTestCase
         return app(BacklogAlerts::class)->check();
     }
 
-    public function test_an_unreachable_satellite_alerts_at_day_3_reminds_daily_and_goes_critical_at_day_7(): void
+    public function test_the_heartbeat_counts_missed_beats_and_alerts_at_the_suns_thresholds(): void
     {
+        // Heartbeat (user, 2026-12-10): every 15 seconds; thresholds set on the Sun, in missed beats in a row.
         $sat = $this->unreachableSatellite();
-        $this->check();
-        $alert = Alert::firstOrFail();
-        $this->assertNull($alert->level, 'under 3 days: watched, not sent');
-        Mail::assertNothingSent();
+        Heartbeat::setThresholds(3, 6);
+        $up = false;
+        Http::fake(['testdmz.example.test/*' => function () use (&$up) {
+            return $up ? Http::response(['ok' => true, 'role' => 'satellite']) : Http::response('down', 503);
+        }]);
+        $beat = fn () => tap(app(Heartbeat::class)->beat(), fn () => $this->check());
 
-        $this->travel(2)->days();
-        $this->check();
-        $this->assertSame('warning', $alert->fresh()->level);
+        $beat();
+        $beat();
+        $this->assertSame([2, 0, 2], [$sat->fresh()->missed_beats, $sat->fresh()->beats_ok, $sat->fresh()->beats_missed]);
+        $this->assertSame(0, Alert::count(), 'under the threshold: counted, no event');
+
+        $beat();
+        $alert = Alert::where('kind', 'satellite_unreachable')->sole();
+        $this->assertSame('warning', $alert->level);
+        $this->assertSame(3, $alert->backlog['missed heartbeats in a row']);
+        $this->assertSame('HTTP 503', $alert->last_error);
         Mail::assertSent(BacklogAlertMail::class, fn ($m) => $m->hasTo('manager@example.test') && $m->type === 'alert');
         Mail::assertNotSent(BacklogAlertMail::class, fn ($m) => $m->hasTo('auditor@example.test'));
 
-        $this->travel(2)->hours();
-        $this->check();
-        $this->assertSame(1, $alert->messages()->count(), 'no reminder within the day');
-        $this->travel(1)->days();
-        $this->check();
-        $this->assertSame(['alert', 'reminder'], $alert->messages()->pluck('type')->all());
-
-        // An answer stops reminders; day 7 raises a critical alert that needs its own answer.
+        // An answer covers the alert level; the critical threshold raises one that needs its own answer.
         app(BacklogAlerts::class)->answer($alert->fresh(), $this->manager, 'The satellite host is being rebuilt.');
-        $this->travel(1)->days();
-        $this->check();
-        $this->assertSame(['alert', 'reminder', 'answer'], $alert->messages()->pluck('type')->all());
-        $this->travel(3)->days();
-        $this->check();
+        $beat();
+        $beat();
+        $this->assertSame('warning', $alert->fresh()->level);
+        $beat();
         $alert->refresh();
         $this->assertSame('critical', $alert->level);
         $this->assertTrue($alert->needsAnswer());
-        Mail::assertSent(BacklogAlertMail::class, fn ($m) => $m->type === 'critical');
+        Mail::assertSent(BacklogAlertMail::class, fn ($m) => $m->type === 'critical' && str_contains($m->body, '6 beats in a row'));
 
-        // Back: reminders stop, the event is archived and in the audit log.
-        $sat->update(['last_ok_at' => now(), 'last_error' => null]);
-        $this->check();
+        // A satellite's own thresholds override the Sun's.
+        Heartbeat::setThresholds(100, 200, $sat);
+        $this->assertSame(['warning' => 100, 'critical' => 200], Heartbeat::thresholdsFor($sat->fresh()));
+        $this->assertSame(['warning' => 3, 'critical' => 6], Heartbeat::thresholds());
+
+        // It answers again: the count resets, the event is archived, every step audited.
+        $up = true;
+        $sat->update(['last_error' => null, 'last_ok_at' => now()]);
+        $this->assertSame(['testdmz' => true], $beat());
+        $this->assertSame([0, 1, 6], [$sat->fresh()->missed_beats, $sat->fresh()->beats_ok, $sat->fresh()->beats_missed]);
         $this->assertSame('archived', $alert->fresh()->status);
-        $this->assertSame('cleared', $alert->messages()->get()->last()->type);
         $this->assertSame(['alert_raised', 'alert_answered', 'alert_critical', 'alert_archived'],
             AuditEntry::where('subject', "alert {$alert->uid}")->orderBy('id')->pluck('action')->all());
+    }
+
+    public function test_the_thresholds_must_be_in_order(): void
+    {
+        $this->expectException(HttpException::class);
+        Heartbeat::setThresholds(10, 5);
+    }
+
+    public function test_a_satellite_that_answers_but_refuses_pushes_is_reported_by_beat_lengths(): void
+    {
+        Heartbeat::setThresholds(20, 240);
+        $sat = $this->unreachableSatellite();
+        $sat->update(['last_ok_at' => now()->subMinutes(4), 'last_error' => 'The satellite answered 422']); // 16 beat-lengths
+        $this->check();
+        $this->assertSame(0, Alert::count());
+        $sat->update(['last_ok_at' => now()->subMinutes(6)]); // 24
+        $this->check();
+        $this->assertSame(['satellite_refusing', 'warning'], [Alert::sole()->kind, Alert::sole()->level]);
     }
 
     public function test_offline_without_a_backlog_is_no_event(): void

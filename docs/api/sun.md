@@ -83,3 +83,31 @@ receives only those companies' invitations, links and reports.
 
 Not in format 1 yet: the request queue from satellites, statistics,
 small-group hiding.
+
+## Heartbeat (2026-12-10)
+
+Every 15 seconds the Sun sends a signed `GET /v1/sun/ping` to each active
+satellite, all at once (5-second timeout). The satellite answers
+`{"ok": true, "role": "satellite"}`. The Sun counts each beat: answered,
+missed, and missed in a row (reset by the next answer).
+
+Thresholds are set on the Sun, in missed beats in a row, for every
+satellite or for one satellite:
+
+```
+php artisan dmz:heartbeat:thresholds                      # show (default: alert 20 = 5 min, critical 240 = 1 hour)
+php artisan dmz:heartbeat:thresholds --warning=8 --critical=120
+php artisan dmz:heartbeat:thresholds --satellite=testdmz --warning=40 --critical=480
+php artisan dmz:heartbeat:thresholds --satellite=testdmz --clear
+```
+
+For satellites these replace the 3-day and 7-day backlog levels: reaching
+the alert threshold raises "Satellite unreachable (heartbeat)", reaching the
+critical threshold raises it to critical, whether or not anything is
+waiting. A satellite that answers the heartbeat but refuses pushes while
+something waits for it is reported as "Satellite refusing pushes", measured
+in beat-lengths since its last good push against the same thresholds. A
+school that stops collecting, and a satellite noticing a silent Sun, keep
+the 3-day and 7-day levels. Only the Sun emails; a satellite's alert
+messages are handed up to the Sun. `dmz:satellite:list` shows each
+satellite's last beat and counts. Every threshold change is audited.

@@ -11,7 +11,8 @@ class Alert extends Model
     protected $guarded = ['id'];
 
     public const KINDS = [
-        'satellite_unreachable' => 'Satellite unreachable',
+        'satellite_unreachable' => 'Satellite unreachable (heartbeat)',
+        'satellite_refusing' => 'Satellite refusing pushes',
         'school_not_cycling' => 'School not collecting',
         'sun_silent' => 'Sun silent',
     ];
