@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AlertController;
 use App\Http\Controllers\Admin\AuditController;
 use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -49,6 +50,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/satellites', [SatelliteController::class, 'index'])->name('satellites');
         Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('enrollments');
         Route::get('/reviews', [EnrollmentController::class, 'reviews'])->name('reviews');
+        Route::get('/alerts', [AlertController::class, 'index'])->name('alerts');
+        Route::get('/alerts/{uid}', [AlertController::class, 'show'])->name('alerts.show');
+        Route::post('/alerts/{uid}', [AlertController::class, 'answer']);
         Route::get('/people', [PeopleController::class, 'index'])->name('people');
         Route::get('/people/{dmzId}', [PeopleController::class, 'show'])->name('people.show');
         Route::post('/people/{dmzId}/purge', [PeopleController::class, 'purge']);

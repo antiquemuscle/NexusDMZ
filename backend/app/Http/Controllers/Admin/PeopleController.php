@@ -42,7 +42,7 @@ class PeopleController
         $enrollments = Enrollment::where('person_id', $person->id)->with('school')->orderByDesc('enrolled_at')->get();
         $history = DB::table('enrollment_history')->whereIn('enrollment_id', $enrollments->pluck('id'))->orderBy('at')->get()->groupBy('enrollment_id');
         $answerStats = DB::table('answers')->where('person_id', $person->id)
-            ->selectRaw("school_id, lms_enrollment_id, kind, count(*) as n, sum(case when correct then 1 else 0 end) as ok")
+            ->selectRaw('school_id, lms_enrollment_id, kind, count(*) as n, sum(case when correct then 1 else 0 end) as ok')
             ->groupBy('school_id', 'lms_enrollment_id', 'kind')->get()
             ->groupBy(fn ($r) => $r->school_id.':'.$r->lms_enrollment_id);
         $answers = DB::table('answers')->where('person_id', $person->id)->count();

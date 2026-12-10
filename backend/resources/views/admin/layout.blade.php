@@ -70,6 +70,8 @@
     <a href="{{ route('admin.satellites') }}" class="{{ request()->routeIs('admin.satellites') ? 'on' : '' }}">Satellites</a>
     <a href="{{ route('admin.enrollments') }}" class="{{ request()->routeIs('admin.enrollments') ? 'on' : '' }}">Enrollments</a>
     <a href="{{ route('admin.reviews') }}" class="{{ request()->routeIs('admin.reviews') ? 'on' : '' }}">Reports to review</a>
+    @php($alertsToAnswer = \App\Models\Alert::where('status', 'open')->whereNotNull('level')->whereNull('answered_at')->count())
+    <a href="{{ route('admin.alerts') }}" class="{{ request()->routeIs('admin.alerts*') ? 'on' : '' }}">Alerts{!! $alertsToAnswer ? ' <span class="pill bad">'.$alertsToAnswer.'</span>' : '' !!}</a>
     <a href="{{ route('admin.people') }}" class="{{ request()->routeIs('admin.people*') ? 'on' : '' }}">Students</a>
     <a href="{{ route('admin.audit') }}" class="{{ request()->routeIs('admin.audit') ? 'on' : '' }}">Audit log</a>
     <a href="{{ route('admin.password') }}" class="{{ request()->routeIs('admin.password') ? 'on' : '' }}">My password</a>

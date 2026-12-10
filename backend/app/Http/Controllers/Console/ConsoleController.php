@@ -6,6 +6,8 @@ use App\Models\AccessRule;
 use App\Services\ConsoleAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /** Shared by the console read API controllers (docs/api/console.md). */
 abstract class ConsoleController
@@ -57,7 +59,7 @@ abstract class ConsoleController
     }
 
     /** A page of rows read by id: the rows, and "next" (the id to pass as after), or null at the end. */
-    protected function list(\Illuminate\Support\Collection $rows, int $limit, callable $map): JsonResponse
+    protected function list(Collection $rows, int $limit, callable $map): JsonResponse
     {
         $more = $rows->count() > $limit;
         $rows = $rows->take($limit);
@@ -70,6 +72,6 @@ abstract class ConsoleController
 
     protected static function time(mixed $value): ?string
     {
-        return $value ? \Illuminate\Support\Carbon::parse($value)->utc()->toIso8601ZuluString() : null;
+        return $value ? Carbon::parse($value)->utc()->toIso8601ZuluString() : null;
     }
 }

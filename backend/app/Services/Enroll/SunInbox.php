@@ -2,6 +2,7 @@
 
 namespace App\Services\Enroll;
 
+use App\Models\Catalog;
 use App\Models\Company;
 use App\Models\InboundRequest;
 use App\Models\InboxItem;
@@ -66,7 +67,7 @@ class SunInbox
                     }
                     $secret = array_intersect_key($sensitive, array_flip(array_map('strval', array_column($lines, 'index'))));
                     // The company's name: the Sun's, else the school's group carrying the ID.
-                    $names = collect(\App\Models\Catalog::where('school_id', $school->id)->value('data')['groups'] ?? [])
+                    $names = collect(Catalog::where('school_id', $school->id)->value('data')['groups'] ?? [])
                         ->filter(fn ($g) => filled($g['company_id'] ?? null))->pluck('name', 'company_id')->merge($companies);
                     InboxItem::create([
                         'ref' => 'inb_'.Str::lower((string) Str::ulid()),
@@ -123,7 +124,7 @@ class SunInbox
      */
     public function results(School $school, array $results): array
     {
-        $neverChange = (array) Setting::get(\App\Models\Setting::NEVER_CHANGE, []);
+        $neverChange = (array) Setting::get(Setting::NEVER_CHANGE, []);
         $done = 0;
         foreach ($results as $res) {
             $item = InboxItem::where('school_id', $school->id)->where('ref', $res['ref'] ?? '')->first();

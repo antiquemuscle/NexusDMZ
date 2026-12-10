@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Console;
+use App\Models\School;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 
 class AdminPagesTest extends IntakeTestCase
 {
@@ -22,7 +25,7 @@ class AdminPagesTest extends IntakeTestCase
         $this->get('/admin/schools')->assertOk()->assertSee('Test School');
         $this->post('/admin/schools', ['uid' => 'bad', 'name' => 'X'])->assertSessionHasErrors('uid');
         $this->post('/admin/schools', ['uid' => '01abcdefghjkmnpqrstvwxyz09', 'name' => 'Gulf Coast'])->assertRedirect();
-        $school = \App\Models\School::where('uid', '01abcdefghjkmnpqrstvwxyz09')->sole();
+        $school = School::where('uid', '01abcdefghjkmnpqrstvwxyz09')->sole();
 
         $this->post("/admin/schools/{$school->id}/keys", ['label' => 'dev'])->assertSessionHas('new_key');
         $this->get("/admin/schools/{$school->id}")->assertOk()->assertSee('dev');
@@ -39,7 +42,7 @@ class AdminPagesTest extends IntakeTestCase
     {
         $this->actingAs(User::create(['name' => 'Admin', 'email' => 'admin@example.com', 'password' => Hash::make('correct horse battery')]));
         $this->post('/admin/consoles', ['name' => 'LEXaiNOVA', 'manages_access' => '1'])->assertRedirect();
-        $console = \App\Models\Console::where('name', 'LEXaiNOVA')->sole();
+        $console = Console::where('name', 'LEXaiNOVA')->sole();
         $this->assertTrue($console->manages_access);
 
         $this->post("/admin/consoles/{$console->id}/scopes", ['school_id' => $this->school->id, 'company_id' => '', 'see_questions' => '1'])->assertSessionHas('status');
@@ -49,11 +52,12 @@ class AdminPagesTest extends IntakeTestCase
         $this->get('/admin/satellites')->assertOk()->assertSee('this DMZ is not a Sun');
         $this->get('/admin/audit')->assertOk()->assertSee('console_scope_added')->assertSee('console_key_issued');
     }
+
     public function test_an_invited_admin_sets_their_own_password_and_can_change_it(): void
     {
         $this->artisan('dmz:admin:invite', ['email' => 'Luis@Example.com', 'name' => 'Luis'])->assertSuccessful();
         $user = User::where('email', 'luis@example.com')->sole();
-        $token = \Illuminate\Support\Facades\Password::broker()->createToken($user); // the printed link carries one like it
+        $token = Password::broker()->createToken($user); // the printed link carries one like it
         $this->post('/admin/login', ['email' => 'luis@example.com', 'password' => 'anything at all'])->assertSessionHasErrors('email');
 
         $this->get('/admin/set-password/wrong?email=luis@example.com')->assertOk()->assertSee('expired');

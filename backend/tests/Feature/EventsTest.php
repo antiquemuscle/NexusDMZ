@@ -7,6 +7,7 @@ use App\Models\Enrollment;
 use App\Models\Event;
 use App\Models\GroupMembership;
 use App\Models\Person;
+use App\Models\Question;
 use App\Services\Purge;
 
 /** Events: stored once, checked, turned into tables; the purge (decision 27). */
@@ -95,7 +96,7 @@ class EventsTest extends IntakeTestCase
         $this->signed('PUT', '/v1/bank/questions', ['format_version' => '1', 'questions' => [$q + ['version' => 1]]])->assertOk()->assertJsonPath('new_versions', 1);
         $this->signed('PUT', '/v1/bank/questions', ['format_version' => '1', 'questions' => [$q + ['version' => 1]]])->assertJsonPath('new_versions', 0);
         $this->signed('PUT', '/v1/bank/questions', ['format_version' => '1', 'questions' => [['version' => 2, 'content' => ['type' => 'bool', 'text' => 'Two']] + $q]])->assertJsonPath('new_versions', 1);
-        $this->assertSame(2, \App\Models\Question::sole()->current_version);
+        $this->assertSame(2, Question::sole()->current_version);
     }
 
     public function test_a_purge_removes_the_person_and_their_records(): void

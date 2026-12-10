@@ -8,6 +8,7 @@ use App\Models\FeedItem;
 use App\Models\Group;
 use App\Models\Person;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -59,7 +60,7 @@ class Feed
         $data = Arr::except($p, ['dmz_student_id', 'lms_user_id', 'company_id']);
         foreach (['enrolled_at', 'expires_at'] as $field) { // times in UTC with Z, like every console answer
             if (! empty($data[$field])) {
-                $data[$field] = \Illuminate\Support\Carbon::parse($data[$field])->utc()->toIso8601ZuluString();
+                $data[$field] = Carbon::parse($data[$field])->utc()->toIso8601ZuluString();
             }
         }
 

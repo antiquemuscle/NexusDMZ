@@ -9,7 +9,6 @@ use App\Models\Event;
 use App\Models\Person;
 use App\Models\School;
 use App\Models\SchoolStudent;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**

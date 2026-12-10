@@ -17,7 +17,13 @@ class Console extends Model
         return ['manages_access' => 'boolean', 'last_request_at' => 'datetime'];
     }
 
-    public function keys(): HasMany { return $this->hasMany(ConsoleKey::class); }
+    public function keys(): HasMany
+    {
+        return $this->hasMany(ConsoleKey::class);
+    }
 
-    public function scopes(): HasMany { return $this->hasMany(ConsoleScope::class); }
+    public function scopes(): HasMany
+    {
+        return $this->hasMany(ConsoleScope::class);
+    }
 }

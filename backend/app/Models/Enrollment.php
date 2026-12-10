@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Enrollment extends Model
 {
@@ -17,7 +16,13 @@ class Enrollment extends Model
         return ['enrolled_at' => 'datetime', 'expires_at' => 'datetime', 'status_at' => 'datetime'];
     }
 
-    public function school(): BelongsTo { return $this->belongsTo(School::class); }
+    public function school(): BelongsTo
+    {
+        return $this->belongsTo(School::class);
+    }
 
-    public function person(): BelongsTo { return $this->belongsTo(Person::class); }
+    public function person(): BelongsTo
+    {
+        return $this->belongsTo(Person::class);
+    }
 }

@@ -17,6 +17,7 @@ use App\Models\SchoolKey;
 use App\Models\Setting;
 use App\Models\SunKey;
 use App\Models\User;
+use App\Services\BacklogAlerts;
 use App\Services\Feed;
 use App\Services\Keys;
 use App\Services\Purge;
@@ -365,6 +366,13 @@ Artisan::command('dmz:never-change {keys?* : profile field keys; none = show the
     AuditEntry::record('never_change_set', 'setting never_change_keys', ['keys' => $keys]);
     $this->info($keys ? 'Never-change fields: '.implode(', ', $keys) : 'Never-change fields cleared.');
 })->purpose('On the Sun: the profile field keys that never change (decision 72)');
+
+// Backlog alerts (user, 2026-12-09): an offline hop with something waiting; day 3 alert, day 7 critical, daily reminders until answered.
+Artisan::command('dmz:alerts:check', function (BacklogAlerts $alerts) {
+    $r = $alerts->check();
+    $this->info("Backlog events: {$r['watching']} watched, {$r['sent']} message(s) sent, {$r['archived']} archived.");
+})->purpose('Check for backlog events (offline hops with something waiting) and send alerts');
+Schedule::command('dmz:alerts:check')->hourly()->withoutOverlapping();
 
 // Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();

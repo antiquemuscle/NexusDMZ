@@ -18,5 +18,8 @@ class ConsoleKey extends Model
         return ['last_used_at' => 'datetime', 'revoked_at' => 'datetime'];
     }
 
-    public function console(): BelongsTo { return $this->belongsTo(Console::class); }
+    public function console(): BelongsTo
+    {
+        return $this->belongsTo(Console::class);
+    }
 }

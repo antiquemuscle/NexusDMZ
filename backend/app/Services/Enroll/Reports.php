@@ -6,6 +6,7 @@ use App\Models\Report;
 use App\Models\ReportEvent;
 use App\Models\SchoolStudent;
 use App\Support\Seq;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -66,7 +67,7 @@ class Reports
                 continue;
             }
             DB::transaction(function () use ($report, $e) {
-                $this->event($report, $e['action'], $e['by'] ?? null, $e['note'] ?? null, $e['uid'], \Illuminate\Support\Carbon::parse($e['at']));
+                $this->event($report, $e['action'], $e['by'] ?? null, $e['note'] ?? null, $e['uid'], Carbon::parse($e['at']));
                 $report->update(['seq' => Seq::next()]);
             });
         }

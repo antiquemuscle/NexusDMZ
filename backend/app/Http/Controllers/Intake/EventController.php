@@ -6,6 +6,7 @@ use App\Jobs\ProjectEvents;
 use App\Models\Event;
 use App\Services\EventTypes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -61,7 +62,7 @@ class EventController
                 'type' => $e['type'],
                 'format_version' => $data['format_version'],
                 'dmz_id' => $e['payload']['dmz_student_id'] ?? null,
-                'occurred_at' => \Illuminate\Support\Carbon::parse($e['occurred_at'])->utc(),
+                'occurred_at' => Carbon::parse($e['occurred_at'])->utc(),
                 'payload' => json_encode($e['payload']),
                 'created_at' => now(),
                 'updated_at' => now(),

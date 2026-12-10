@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\ConsoleScope;
 use App\Models\Person;
-use App\Models\Satellite;
 use App\Models\SchoolKey;
 use App\Models\SunKey;
 

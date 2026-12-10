@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  * was purged) is marked with the error and left; everything else carries
  * on. One job per school at a time.
  */
-class ProjectEvents implements ShouldQueue, ShouldBeUnique
+class ProjectEvents implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, Queueable;
 

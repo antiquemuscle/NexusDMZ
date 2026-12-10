@@ -23,5 +23,8 @@ class ConsoleScope extends Model
         return ['see_questions' => 'boolean'];
     }
 
-    public function school(): BelongsTo { return $this->belongsTo(School::class); }
+    public function school(): BelongsTo
+    {
+        return $this->belongsTo(School::class);
+    }
 }
