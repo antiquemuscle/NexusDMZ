@@ -5,13 +5,16 @@ namespace App\Services;
 use App\Models\AuditEntry;
 use App\Models\Event;
 use App\Models\Person;
+use App\Models\ProfileValue;
+use App\Models\Report;
 use Illuminate\Support\Facades\DB;
 
 /**
  * The administrator's purge (intent/32 decision 27): a person stays in the
  * DMZ until removed on purpose, for example a privacy request. Removes the
  * person, their contacts, logins, memberships, enrollments, answers,
- * permissions and every event about them. NexusLMS is untouched; a later
+ * permissions and every event about them, and (round 3) their profile
+ * values and the reports about them. NexusLMS is untouched; a later
  * rebuild would send them again only if NexusLMS still holds them
  * (decision 31). The audit entry keeps the DMZ ID and the reason, nothing
  * personal.
@@ -31,6 +34,9 @@ class Purge
                 'answers' => DB::table('answers')->where('person_id', $person->id)->count(),
                 'enrollments' => DB::table('enrollments')->where('person_id', $person->id)->count(),
                 'logins' => DB::table('school_students')->where('person_id', $person->id)->count(),
+                'profile_values' => ProfileValue::where('dmz_id', $person->dmz_id)
+                    ->orWhereIn(DB::raw('(school_id, lms_user_id)'), DB::table('school_students')->where('person_id', $person->id)->select('school_id', 'lms_user_id'))->delete(),
+                'reports' => Report::where('dmz_id', $person->dmz_id)->delete(), // their steps go with them
             ];
             $this->feed->purged($person->dmz_id); // consoles are told to drop the student
             $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions

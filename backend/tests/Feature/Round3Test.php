@@ -11,6 +11,7 @@ use App\Models\Platform;
 use App\Models\PlatformKey;
 use App\Models\ProfileValue;
 use App\Models\Report;
+use App\Models\ReportEvent;
 use App\Models\Satellite;
 use App\Models\Setting;
 use App\Models\User;
@@ -18,6 +19,7 @@ use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Reports;
 use App\Services\Enroll\SunInbox;
 use App\Services\Keys;
+use App\Services\Purge;
 use App\Services\Relay\Handup;
 use App\Services\Relay\SatelliteIntake;
 use App\Support\Signature;
@@ -203,6 +205,19 @@ class Round3Test extends IntakeTestCase
         $this->assertStringNotContainsString(self::SSN, (string) $ssn->getRawOriginal('value'));
         $this->signed('PUT', '/v1/students/profile', ['lms_user_id' => 501, 'values' => ['dob' => ['value' => null, 'sensitive' => false]]])->assertOk();
         $this->assertSame(['ssn'], ProfileValue::pluck('key')->all());
+    }
+
+    public function test_a_purge_removes_the_students_profile_values_and_reports(): void
+    {
+        $dmzId = $this->register(501, 'Test', 'Student', 'test.student@example.test')->json('dmz_student_id');
+        $this->signed('PUT', '/v1/students/profile', ['lms_user_id' => 501, 'values' => ['ssn' => ['value' => self::SSN, 'sensitive' => true]]])->assertOk();
+        app(Reports::class)->raise('skipped_value', $this->school->id, 'A value for dob was not saved.', ['key' => 'dob'], 501);
+        $this->assertSame($dmzId, Report::first()->dmz_id);
+
+        app(Purge::class)->person($dmzId, 'test');
+        $this->assertSame(0, ProfileValue::count());
+        $this->assertSame(0, Report::count());
+        $this->assertSame(0, ReportEvent::count());
     }
 
     private function asConsole(array $key, string $method, string $uri, array $body = []): TestResponse
