@@ -33,6 +33,13 @@ use Illuminate\Support\Str;
  * Day 3: an alert. Day 7: a critical alert. Each goes to the Alerts mailbox
  * and by email to every DMZ manager, with a daily reminder until an admin
  * answers (an answer covers its level; the critical alert needs its own).
+ *
+ * Satellites pass their messages to the Sun; the Sun is the only one able to
+ * report (user, 2026-12-10). A satellite emails no one and sends no
+ * reminders: its alert messages stay in its mailbox and are handed up to
+ * the Sun, which keeps them marked with the satellite (fromSatellite). While
+ * the Sun can't reach a satellite, the Sun's own "satellite unreachable"
+ * alert is the one that reports.
  * When the condition clears, reminders stop and the event is archived. Every
  * step is in the audit log.
  */
@@ -55,7 +62,7 @@ class BacklogAlerts
             $sent += $this->track($key, $c);
         }
         $archived = 0;
-        foreach (Alert::where('status', 'open')->whereNotIn('subject_key', array_keys($found))->get() as $alert) {
+        foreach (Alert::where('status', 'open')->whereNull('origin')->whereNotIn('subject_key', array_keys($found))->get() as $alert) {
             $this->archive($alert);
             $archived++;
         }
@@ -134,7 +141,7 @@ class BacklogAlerts
 
             return $this->send($alert, 'alert');
         }
-        if ($alert->needsAnswer() && $alert->last_sent_at && $alert->last_sent_at->lte(now()->subHours(self::REMIND_HOURS)->addMinutes(5))) {
+        if (Seats::isSun() && $alert->needsAnswer() && $alert->last_sent_at && $alert->last_sent_at->lte(now()->subHours(self::REMIND_HOURS)->addMinutes(5))) {
             return $this->send($alert, 'reminder');
         }
 
@@ -144,6 +151,13 @@ class BacklogAlerts
     private function send(Alert $alert, string $type): int
     {
         $body = $this->text($alert, $type);
+        if (Seats::isSatellite()) {
+            // A satellite reports only through its Sun: kept here, handed up on the next push.
+            AlertMessage::create(['alert_id' => $alert->id, 'type' => $type, 'by' => 'NexusDMZ', 'body' => $body."\n\nPassed to the Sun: a satellite reports only through its Sun.", 'emailed_to' => [], 'at' => now()]);
+            $alert->update(['last_sent_at' => now()]);
+
+            return 1;
+        }
         $to = User::where('role', '!=', 'auditor')->orWhereNull('role')->pluck('email')->all();
         foreach ($to as $email) {
             try {
@@ -175,6 +189,52 @@ class BacklogAlerts
 
         return trim("{$lead}\n\n{$what}\nWaiting: {$backlog}.".($alert->last_error ? "\nLast error: ".Str::limit($alert->last_error, 300) : '')
             ."\n\nNothing is lost: the data waits and is sent when the connection is back. Sensitive values wait with it, encrypted.");
+    }
+
+    /**
+     * A satellite's alert messages not yet at the Sun (each sent again for 10
+     * minutes, the Sun keeps it once by its ID).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function handup(): array
+    {
+        $messages = AlertMessage::with('alert')->whereHas('alert', fn ($q) => $q->whereNull('origin'))
+            ->where(fn ($q) => $q->whereNull('handed_up_at')->orWhere('handed_up_at', '>', now()->subMinutes(10)))
+            ->orderBy('id')->limit(200)->get();
+        AlertMessage::whereIn('id', $messages->whereNull('handed_up_at')->pluck('id'))->update(['handed_up_at' => now()]);
+
+        return $messages->map(fn (AlertMessage $m) => [
+            'uid' => $m->uid, 'type' => $m->type, 'by' => $m->by, 'body' => $m->body, 'at' => $m->at->toIso8601ZuluString(),
+            'alert' => [
+                'uid' => $m->alert->uid, 'kind' => $m->alert->kind, 'subject_name' => $m->alert->subject_name, 'status' => $m->alert->status,
+                'level' => $m->alert->level, 'offline_since' => $m->alert->offline_since->toIso8601ZuluString(), 'backlog' => $m->alert->backlog,
+                'last_error' => $m->alert->last_error, 'cleared_at' => $m->alert->cleared_at?->toIso8601ZuluString(),
+            ],
+        ])->values()->all();
+    }
+
+    /** At the Sun: a satellite's alert messages, kept once each in the Sun's mailbox, marked with the satellite. */
+    public function fromSatellite(Satellite $satellite, array $items): void
+    {
+        foreach ($items as $item) {
+            if (empty($item['uid']) || empty($item['alert']['uid']) || AlertMessage::where('uid', $item['uid'])->exists()) {
+                continue;
+            }
+            DB::transaction(function () use ($satellite, $item) {
+                $a = $item['alert'];
+                $alert = Alert::updateOrCreate(['subject_key' => "from:{$satellite->id}:{$a['uid']}"], [
+                    'uid' => Alert::where('subject_key', "from:{$satellite->id}:{$a['uid']}")->value('uid') ?? 'alr_'.Str::lower((string) Str::ulid()),
+                    'origin' => $satellite->name, 'kind' => (string) ($a['kind'] ?? 'sun_silent'),
+                    'subject_name' => $satellite->name.': '.($a['subject_name'] ?? ''), 'status' => $a['status'] ?? 'open', 'level' => $a['level'] ?? null,
+                    'offline_since' => Carbon::parse($a['offline_since']), 'backlog' => $a['backlog'] ?? null, 'last_error' => $a['last_error'] ?? null,
+                    'cleared_at' => isset($a['cleared_at']) ? Carbon::parse($a['cleared_at']) : null,
+                ]);
+                AlertMessage::create(['alert_id' => $alert->id, 'uid' => $item['uid'], 'type' => (string) $item['type'], 'by' => "{$satellite->name} ({$item['by']})",
+                    'body' => (string) $item['body'], 'at' => Carbon::parse($item['at'])]);
+                AuditEntry::record('alert_from_satellite', "alert {$alert->uid}", ['satellite' => $satellite->name, 'type' => $item['type'], 'kind' => $alert->kind], 'NexusDMZ');
+            });
+        }
     }
 
     /** An admin's answer: required text; stops reminders at the current level. */

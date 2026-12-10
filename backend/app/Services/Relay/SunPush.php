@@ -15,6 +15,7 @@ use App\Models\Report;
 use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolStudent;
+use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Invitations;
@@ -361,6 +362,7 @@ class SunPush
         $this->links->fromSatellite($satellite, (array) $response->json('company_links', []));
         $this->inbox->collect($satellite, (array) $response->json('enrollments', []));
         $this->reports->applyFromSatellite((array) $response->json('report_events', []));
+        app(BacklogAlerts::class)->fromSatellite($satellite, (array) $response->json('alerts', []));
 
         return null;
     }

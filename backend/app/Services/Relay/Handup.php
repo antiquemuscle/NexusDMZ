@@ -4,6 +4,7 @@ namespace App\Services\Relay;
 
 use App\Models\EnrollmentRequest;
 use App\Models\ReportEvent;
+use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Enroll\Invitations;
 
@@ -48,6 +49,8 @@ class Handup
             'invitations' => Invitations::handup(),
             // Round 6: company links written here, until the Sun sends them back.
             'company_links' => CompanyLinks::handup(),
+            // Satellites pass their messages to the Sun; only the Sun reports (user, 2026-12-10).
+            'alerts' => BacklogAlerts::handup(),
         ];
     }
 }

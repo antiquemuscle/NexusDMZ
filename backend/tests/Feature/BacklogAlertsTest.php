@@ -98,6 +98,32 @@ class BacklogAlertsTest extends IntakeTestCase
         $alert = Alert::where('kind', 'sun_silent')->firstOrFail();
         $this->assertSame('warning', $alert->level);
         $this->assertSame(['enrollment requests' => 1], $alert->backlog);
+
+        // Satellites pass their messages to the Sun; only the Sun reports (user, 2026-12-10).
+        Mail::assertNothingSent();
+        $this->assertSame([], $alert->messages()->sole()->emailed_to);
+        $this->assertFalse($alert->needsAnswer(), 'answers are asked for at the Sun');
+        $this->travel(2)->days();
+        $this->check();
+        $this->assertSame(1, $alert->messages()->count(), 'no reminders on a satellite');
+
+        $handup = BacklogAlerts::handup();
+        $this->assertCount(1, $handup);
+        $this->assertSame('sun_silent', $handup[0]['alert']['kind']);
+
+        // At the Sun (the same database playing the Sun): kept once, marked with the satellite, not emailed again.
+        SunKey::query()->delete();
+        $satellite = Satellite::create(['name' => 'testdmz', 'url' => 'https://testdmz.example.test', 'key_id' => 'sun_k2', 'secret' => Crypt::encryptString(str_repeat('t', 48))]);
+        $handup[0]['uid'] = 'alm_from_satellite_1'; // here the satellite's own row exists under its uid
+        app(BacklogAlerts::class)->fromSatellite($satellite, $handup);
+        app(BacklogAlerts::class)->fromSatellite($satellite, $handup);
+        $copy = Alert::where('origin', 'testdmz')->sole();
+        $this->assertSame(['sun_silent', 'testdmz: The Sun DMZ', 1], [$copy->kind, $copy->subject_name, $copy->messages()->count()]);
+        $this->assertStringStartsWith('testdmz (', $copy->messages()->sole()->by);
+        $this->assertFalse($copy->needsAnswer(), 'a record of what the satellite saw');
+        Mail::assertNothingSent();
+        $this->check();
+        $this->assertSame('open', $copy->fresh()->status, 'the Sun does not archive what the satellite reported');
     }
 
     public function test_the_mailbox_shows_alerts_and_needs_a_written_answer(): void
