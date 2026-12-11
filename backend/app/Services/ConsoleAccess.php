@@ -34,26 +34,30 @@ class ConsoleAccess
         $this->scopes = $console->scopes()->get();
     }
 
-    /** Limit a query of a student's records (enrollments, answers, feed rows). */
-    public function records(Builder $q, string $school, string $company, string $person): Builder
+    /**
+     * Limit a query of a student's records (enrollments, answers, feed rows).
+     * $shared is the enrollment's consent flag (NexusLMS intent/34 stage 5)
+     * where the record has one.
+     */
+    public function records(Builder $q, string $school, string $company, string $person, ?string $shared = null): Builder
     {
         if ($this->scopes->isEmpty()) {
             return $q->whereRaw('false');
         }
-        $q->where(function (Builder $any) use ($school, $company, $person) {
+        $q->where(function (Builder $any) use ($school, $company, $person, $shared) {
             foreach ($this->scopes as $scope) {
-                $any->orWhere(function (Builder $r) use ($scope, $school, $company, $person) {
+                $any->orWhere(function (Builder $r) use ($scope, $school, $company, $person, $shared) {
                     if ($scope->school_id) {
                         $r->where($school, $scope->school_id);
                     }
                     if ($scope->company_id) {
-                        $this->companies($r, [$scope->company_id], $company, $person);
+                        $this->companies($r, [$scope->company_id], $company, $person, $shared);
                     }
                 });
             }
         });
         if ($this->rule && $this->rule->companies !== null) {
-            $q->where(fn (Builder $r) => $this->companies($r, $this->rule->companies, $company, $person));
+            $q->where(fn (Builder $r) => $this->companies($r, $this->rule->companies, $company, $person, $shared));
         }
 
         return $q;
@@ -75,7 +79,7 @@ class ConsoleAccess
             }
             $w->orWhereExists(fn (Builder $e) => $this->records(
                 $e->selectRaw('1')->from('enrollments')->whereColumn('enrollments.person_id', $personId),
-                'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id',
+                'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared',
             ))->orWhereExists(fn (Builder $m) => $this->records(
                 $m->selectRaw('1')->from('group_memberships')->join('groups', 'groups.id', '=', 'group_memberships.group_id')
                     ->whereColumn('group_memberships.person_id', $personId),
@@ -142,11 +146,20 @@ class ConsoleAccess
      *
      * @param  list<string>  $companies
      */
-    private function companies(Builder $r, array $companies, string $company, string $person): void
+    private function companies(Builder $r, array $companies, string $company, string $person, ?string $shared = null): void
     {
-        $r->where(function (Builder $c) use ($companies, $company, $person) {
+        $r->where(function (Builder $c) use ($companies, $company, $person, $shared) {
             $c->whereIn($company, $companies)
-                ->orWhere(fn (Builder $i) => $i->whereNull($company)->where(fn (Builder $why) => $why
+                // NexusLMS intent/34 stage 5: a course the student shared shows to their employers,
+                // the companies of their EAN enrollments and of their groups.
+                ->when($shared !== null, fn (Builder $c) => $c->orWhere(fn (Builder $s) => $s->whereRaw("{$shared} is true")
+                    ->where(fn (Builder $employer) => $employer
+                        ->whereExists(fn (Builder $e) => $e->selectRaw('1')->from('enrollments as employed')
+                            ->whereRaw("employed.person_id = {$person}")->whereIn('employed.company_id', $companies))
+                        ->orWhereExists(fn (Builder $g) => $g->selectRaw('1')->from('group_memberships as gm')->join('groups as eg', 'eg.id', '=', 'gm.group_id')
+                            ->whereRaw("gm.person_id = {$person}")->whereNull('gm.left_at')->whereIn('eg.company_id', $companies)))))
+                // Earlier rules, for courses whose school does not ask for consent (flag null).
+                ->orWhere(fn (Builder $i) => $i->whereNull($company)->when($shared !== null, fn (Builder $i) => $i->whereRaw("{$shared} is null"))->where(fn (Builder $why) => $why
                     ->whereExists(fn (Builder $p) => $p->selectRaw('1')->from('permissions')
                         ->whereRaw("permissions.person_id = {$person}")
                         ->whereIn('permissions.company_id', $companies)

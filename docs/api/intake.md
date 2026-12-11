@@ -112,8 +112,9 @@ Every event's payload carries `dmz_student_id` and `lms_user_id`.
 |---|---|
 | `group.joined` | `lms_group_id`, `group_name`, `company_id` (none = independent). Joining closes the student's previous group. |
 | `group.left` | `lms_group_id` |
-| `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `company_id`, `status`, `enrolled_at`, `expires_at` |
-| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100), `expires_at` |
+| `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `company_id`, `ean`, `status`, `enrolled_at`, `expires_at`, `shared` (null when the school does not ask for consent, else false until the student shares it) |
+| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100), `expires_at`, `ean`, `shared` |
+| `enrollment.sharing_changed` | `lms_enrollment_id`, `shared` (true/false), `agreement_version`: the student's consent on one course (NexusLMS intent/34 stage 5); a later decision wins, an older one arriving late changes nothing |
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` (`exam`, `practice` or `quiz`) |
 
 **Never sent** (refused as `forbidden_field` at any depth): identity-check

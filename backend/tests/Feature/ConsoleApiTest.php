@@ -211,4 +211,43 @@ class ConsoleApiTest extends IntakeTestCase
         $this->asConsole($lex, 'DELETE', '/v1/console/access/manager@acme.example?changed_by=admin@lex.example')->assertOk();
         $this->asConsole($reader, 'GET', '/v1/console/students?as=manager@acme.example')->assertForbidden();
     }
+
+    /** NexusLMS intent/34 stage 5: consent per course decides what other companies see. */
+    public function test_a_shared_course_shows_to_the_students_employers_and_an_unshared_one_does_not(): void
+    {
+        $id = $this->register(106, 'Fay', 'Tester', 'fay@example.com', ['7135550106'])->json('dmz_student_id');
+        $f = ['dmz_student_id' => $id, 'lms_user_id' => 106];
+        $course = fn (int $n, ?string $company, ?string $ean) => ['id' => "f{$n}", 'type' => 'enrollment.created', 'occurred_at' => '2026-12-10T09:00:00Z',
+            'payload' => $f + ['lms_enrollment_id' => $n, 'lms_course_id' => $n, 'course_code' => "C{$n}", 'course_title' => "Course {$n}", 'company_id' => $company, 'ean' => $ean, 'status' => 'active', 'shared' => false]];
+        // Harbor's EAN course, Acme's EAN course and a RETAIL one, all from a school that asks for consent.
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [$course(1061, 'HARBOR', 'EANH1'), $course(1062, 'ACME', 'EANA1'), $course(1063, null, null)]])->assertOk();
+        // An old person-wide permission does not open courses whose school asks per course.
+        Permission::create(['person_id' => Person::where('dmz_id', $id)->value('id'), 'company_id' => 'HARBOR', 'granted_at' => now()]);
+        $harbor = $this->console('Harbor only', [['company_id' => 'HARBOR']]);
+        $acme = $this->console('Acme only', [['company_id' => 'ACME']]);
+        $seen = fn (array $key) => collect($this->asConsole($key, 'GET', '/v1/console/enrollments')->json('data'))
+            ->where('dmz_student_id', $id)->pluck('course.code')->sort()->values()->all();
+
+        $this->assertSame(['C1061'], $seen($harbor), 'its own EAN course only');
+        $this->assertSame(['C1062'], $seen($acme));
+
+        $share = fn (int $n, bool $on, string $at) => $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            ['id' => "s{$n}-{$at}", 'type' => 'enrollment.sharing_changed', 'occurred_at' => $at, 'payload' => $f + ['lms_enrollment_id' => $n, 'shared' => $on, 'agreement_version' => 1]],
+        ]])->assertOk();
+        $share(1063, true, '2026-12-10T10:00:00Z');
+        $this->assertSame(['C1061', 'C1063'], $seen($harbor), 'the shared RETAIL course, to both employers');
+        $this->assertSame(['C1062', 'C1063'], $seen($acme));
+        $share(1062, true, '2026-12-10T10:01:00Z');
+        $this->assertSame(['C1061', 'C1062', 'C1063'], $seen($harbor), 'another company\'s EAN course once shared');
+        $this->assertTrue(collect($this->asConsole($harbor, 'GET', '/v1/console/enrollments')->json('data'))->firstWhere('course.code', 'C1063')['shared']);
+
+        // Revoked; a late older "share" changes nothing.
+        $share(1063, false, '2026-12-10T11:00:00Z');
+        $share(1063, true, '2026-12-10T10:30:00Z');
+        $this->assertSame(['C1061', 'C1062'], $seen($harbor));
+        // A company the student has no tie to sees nothing.
+        Company::create(['company_id' => 'OTHER', 'name' => 'Other Co']);
+        $other = $this->console('Other only', [['company_id' => 'OTHER']]);
+        $this->assertSame([], $seen($other));
+    }
 }

@@ -132,6 +132,8 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                         'company_id' => $p['company_id'] ?? null,
                         'lms_group_id' => $p['lms_group_id'] ?? null,
                         'ean' => $p['ean'] ?? null, // null = RETAIL
+                        // Consent (NexusLMS intent/34): null = the school does not ask; false until the student shares it.
+                        'shared' => $p['shared'] ?? null,
                         'status' => $p['status'],
                         'enrolled_at' => $p['enrolled_at'] ?? $at,
                         'expires_at' => $p['expires_at'] ?? null,
@@ -157,7 +159,23 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                         'status_at' => $at,
                     ], fn ($v) => $v !== null));
                 }
+                if (array_key_exists('shared', $p) && $p['shared'] !== null && $enrollment->shared === null) {
+                    // A school that started asking: the flag arrives with the next change.
+                    $enrollment->update(['shared' => (bool) $p['shared']]);
+                }
                 DB::table('enrollment_history')->insert(['enrollment_id' => $enrollment->id, 'status' => $p['status'], 'final_score' => $p['final_score'] ?? null, 'at' => $at, 'created_at' => now(), 'updated_at' => now()]);
+
+                return null;
+
+            case 'enrollment.sharing_changed':
+                $enrollment = Enrollment::where('school_id', $event->school_id)->where('lms_enrollment_id', $p['lms_enrollment_id'])->first();
+                if (! $enrollment) {
+                    return 'unknown_enrollment';
+                }
+                // The latest decision wins; an older one arriving late changes nothing.
+                if (! $enrollment->shared_at || $at->gte($enrollment->shared_at)) {
+                    $enrollment->update(['shared' => (bool) $p['shared'], 'shared_at' => $at, 'agreement_version' => $p['agreement_version'] ?? null]);
+                }
 
                 return null;
 

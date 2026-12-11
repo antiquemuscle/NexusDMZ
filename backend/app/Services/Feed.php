@@ -56,7 +56,7 @@ class Feed
             'enrollment.created' => $p['company_id'] ?? null,
             // The group's company as the Sun holds it (a link made at the Sun wins, decision 94).
             'group.joined', 'group.left', 'group.updated', 'group.seats', 'seat.changed' => Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->value('company_id'),
-            'enrollment.status_changed', 'question.answered' => $enrollmentCompany(),
+            'enrollment.status_changed', 'enrollment.sharing_changed', 'question.answered' => $enrollmentCompany(),
             default => null,
         };
         $data = Arr::except($p, ['dmz_student_id', 'lms_user_id', 'company_id']);

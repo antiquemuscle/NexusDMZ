@@ -72,6 +72,7 @@ class FeedController extends ConsoleController
                 ->orWhere(fn (Builder $r) => $access->records(
                     $r->whereNotIn('feed.type', ['student.purged', 'student.updated']),
                     'feed.school_id', 'feed.company_id', $person,
+                    "(select e.shared from enrollments e where e.school_id = feed.school_id and e.lms_enrollment_id = (feed.data->>'lms_enrollment_id')::bigint)",
                 ));
         });
     }

@@ -73,6 +73,7 @@ final class EventTypes
                 'company_id' => ['nullable', 'string', 'max:64'],
                 'lms_group_id' => ['nullable', 'integer'],
                 'ean' => ['nullable', 'string', 'max:32'],
+                'shared' => ['nullable', 'boolean'],
                 'status' => ['required', 'string', 'max:30'],
                 'enrolled_at' => ['nullable', 'date'],
                 'expires_at' => ['nullable', 'date'],
@@ -83,6 +84,13 @@ final class EventTypes
                 'final_score' => ['nullable', 'numeric', 'between:0,100'],
                 'expires_at' => ['nullable', 'date'],
                 'ean' => ['nullable', 'string', 'max:32'],
+                'shared' => ['nullable', 'boolean'],
+            ],
+            // NexusLMS intent/34 stage 5: the student's consent on one course (null = the school does not ask).
+            'enrollment.sharing_changed' => $student + [
+                'lms_enrollment_id' => ['required', 'integer'],
+                'shared' => ['required', 'boolean'],
+                'agreement_version' => ['nullable', 'integer', 'min:1'],
             ],
             'question.answered' => $student + [
                 'lms_enrollment_id' => ['nullable', 'integer'],

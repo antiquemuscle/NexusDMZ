@@ -376,9 +376,19 @@ A list of enrollments, each shaped as in 8.6 but without `history`.
 
 **`ean` and `retail` (2026-12-10):** the EAN the enrollment came with, and
 `retail: true` when it has none (a course the student paid for). The EAN
-is its company's consent to see the course. Seeing a RETAIL course, or
-another company's EAN course, will need the student's consent (coming:
-NexusLMS intent/34 stage 5).
+is its company's consent to see the course.
+
+**`shared` (2026-12-10, NexusLMS intent/34 stage 5):** the student's
+consent on this course. `null`: their school does not ask, and the earlier
+rules apply (a RETAIL course shows to a company the student gave
+permission or was linked to). `true` or `false`: the school asks per
+course. A company then sees the course when it is the course's own
+company, or when `shared` is `true` and the company is one of the
+student's employers (a company of one of their EAN enrollments or of a
+group they are in). An unshared course stays hidden from every other
+company, whatever permission the student gave before. Answers and feed
+items of a course follow the same rule. The flag changes with
+`enrollment.sharing_changed` feed items.
 
 ### 8.8 `GET /v1/console/answers`
 
@@ -475,10 +485,6 @@ with `as`.
 
 ## 10. Not in format 1 yet
 
-- **Students' consent.** Students will tick, in their NexusLMS dashboard,
-  which RETAIL courses (and other companies' EAN courses) their employers
-  may see; NexusDMZ will apply it per enrollment. NexusLMS doesn't send it
-  yet.
 - **More event types.** Format 1 carries the ones in section 7. Others,
   such as lesson progress and time spent, will come as new item types:
   ignore types you don't recognise.

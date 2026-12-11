@@ -171,7 +171,7 @@ class ReadController extends ConsoleController
             ->leftJoin('enrollments', fn ($j) => $j->on('enrollments.school_id', '=', 'answers.school_id')->on('enrollments.lms_enrollment_id', '=', 'answers.lms_enrollment_id'))
             ->where('answers.id', '>', $after)->orderBy('answers.id')->limit($limit + 1)
             ->select('answers.*', 'schools.uid as school_uid', 'people.dmz_id', 'enrollments.company_id');
-        $access->records($q, 'answers.school_id', 'enrollments.company_id', 'answers.person_id');
+        $access->records($q, 'answers.school_id', 'enrollments.company_id', 'answers.person_id', 'enrollments.shared');
 
         return $this->list($q->get(), $limit, fn ($a) => [
             'id' => (int) $a->id,
@@ -223,7 +223,7 @@ class ReadController extends ConsoleController
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
             ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
 
-        return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id');
+        return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared');
     }
 
     private static function enrollment(object $e): array
@@ -236,6 +236,8 @@ class ReadController extends ConsoleController
             'company_id' => $e->company_id,
             'ean' => $e->ean ?? null, // null = RETAIL (user, 2026-12-10)
             'retail' => ($e->ean ?? null) === null,
+            // NexusLMS intent/34 stage 5: the student's consent (null = their school does not ask).
+            'shared' => isset($e->shared) ? (bool) $e->shared : null,
             'course' => ['lms_course_id' => (int) $e->lms_course_id, 'code' => $e->course_code, 'title' => $e->course_title],
             'status' => $e->status,
             'final_score' => $e->final_score === null ? null : (float) $e->final_score,
