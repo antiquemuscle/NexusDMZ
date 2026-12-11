@@ -16,7 +16,9 @@ class Satellite extends Model
 
     protected function casts(): array
     {
-        return ['school_uids' => 'array', 'company_ids' => 'array', 'catalog_hashes' => 'array', 'last_push_at' => 'datetime', 'last_ok_at' => 'datetime'];
+        return ['school_uids' => 'array', 'company_ids' => 'array', 'catalog_hashes' => 'array', 'last_push_at' => 'datetime', 'last_ok_at' => 'datetime',
+            // Read as times by dmz:satellite:list, the admin Satellites page and the unreachable alert (fixed 2026-12-11).
+            'heartbeat_at' => 'datetime', 'heartbeat_tried_at' => 'datetime'];
     }
 
     public function secretValue(): string
