@@ -102,6 +102,13 @@ class Round3Test extends IntakeTestCase
         $lines = EnrollmentRequest::where('receipt', $receipt)->first()->lines;
         $this->assertSame('TST-2026-AB12-CD34', $lines[0]['ean']);
         $this->assertNull($lines[1]['ean'] ?? null);
+
+        // Only onboarding orders (user, 2026-12-11): a walk-in's order number is not an EAN.
+        $walkIn = $this->order('kwalk', [$this->line()]);
+        $walkIn['source'] = 'field';
+        $walkIn['order_id'] = 'WALKIN-1001';
+        $receipt = $this->enroll('POST', '/v1/enroll/orders', $walkIn)->assertStatus(202)->json('receipt');
+        $this->assertNull(EnrollmentRequest::where('receipt', $receipt)->first()->lines[0]['ean'] ?? null);
     }
 
     public function test_an_order_is_checked_line_by_line_and_is_idempotent(): void

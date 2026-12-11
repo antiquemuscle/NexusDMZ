@@ -77,7 +77,8 @@ class EnrollmentIntake
                 }
             }
             // A sponsored line with no EAN takes order_id, the EAN on onboarding orders (user, 2026-12-10).
-            if (! filled($item['ean'] ?? null)) {
+            // Onboarding orders only (user, 2026-12-11): a walk-in or other source's order number is not an EAN.
+            if (! filled($item['ean'] ?? null) && ($body['source'] ?? null) === 'onboarding') {
                 $orderId = trim((string) $body['order_id']);
                 if (Catalogs::company($item['company_id'] ?? null) !== Catalogs::RETAIL
                     && strlen($orderId) <= 32 && preg_match('/^[A-Za-z0-9._-]+$/', $orderId)) {
