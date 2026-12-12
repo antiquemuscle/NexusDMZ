@@ -35,7 +35,7 @@ copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 
 ## Several DMZs on one server (a Sun and its satellites)
 
-From 2026-12-09 aisa runs four: the Sun and three satellites, each its own
+From 2026-12-09 aisa runs four: the Sun and three satellites (and from 2026-12-12 an instructor DMZ), each its own
 folder, compose project, database and nginx port.
 
 | Site | Folder | `DMZ_PROJECT` | `DMZ_HTTP_PORT` | Role |
@@ -44,6 +44,7 @@ folder, compose project, database and nginx port.
 | testdmz.lexainova.com | /var/www/testdmz.lexainova.com | testdmz | 8091 | satellite |
 | lonestardmz.lexainova.com | /var/www/lonestardmz.lexainova.com | lonestardmz | 8092 | satellite |
 | genericdmz.lexainova.com | /var/www/genericdmz.lexainova.com | genericdmz | 8093 | satellite |
+| kioskdmz.lexainova.com | /var/www/kioskdmz.lexainova.com | kioskdmz | 8094 | instructor DMZ (`DMZ_KIND=instructor` in backend/.env; added to the Sun with `--instructor`; nginx `client_max_body_size 21M` for 20 MB files) |
 
 `DMZ_PROJECT` in a site's `.env` names its compose project and its backup
 folder (`/var/backups/<project>`), so the stacks never touch each other.
