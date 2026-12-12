@@ -57,11 +57,6 @@ class PortalController
         return redirect('/instructor/login');
     }
 
-    public function home()
-    {
-        return view('field.home', ['i' => Auth::guard('instructor')->user()]);
-    }
-
     /** Step 1 of setup: choose a password. */
     public function showSetup(string $token)
     {

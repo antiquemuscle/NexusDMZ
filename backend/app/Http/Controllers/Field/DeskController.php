@@ -181,13 +181,7 @@ class DeskController
         if (! $class) {
             return $this->err('session_not_found', 404);
         }
-        $released = 0;
-        foreach ($class->claims()->with('enrollment')->where('status', 'active')->get() as $c) {
-            $released += (int) $this->claims->release($c, $i->email);
-        }
-        $class->update(['released_at' => now()]);
-        app(Dispatch::class)->classReleased($class); // a dispatched class: the students choose again
-        AuditEntry::record('field_session_released', "session {$class->uid}", ['claims_released' => $released], $i->email);
+        $this->claims->releaseClass($class, $i->email);
 
         return response()->noContent();
     }

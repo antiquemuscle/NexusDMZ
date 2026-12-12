@@ -76,7 +76,7 @@ class Claims
     }
 
     /** The package for these claims of one enrollment (API 4.4). @param list<FieldClaim> $claims */
-    public function package(PracticalEnrollment $p, array $claims, Instructor $i, FieldClientKey $key): array
+    public function package(PracticalEnrollment $p, array $claims, Instructor $i, ?FieldClientKey $key): array
     {
         $lessons = collect($p->lessons)->keyBy('lesson_id');
         $expires = collect($claims)->min(fn ($c) => $c->expires_at);
@@ -85,7 +85,7 @@ class Claims
             'package_id' => 'pkg_'.Str::lower((string) Str::ulid()),
             'issued_at' => now()->toIso8601ZuluString(),
             'expires_at' => $expires ? Carbon::parse($expires)->toIso8601ZuluString() : null,
-            'store_offline' => $key->offlinePackages() && ! $i->isExternal(),
+            'store_offline' => (bool) $key?->offlinePackages() && ! $i->isExternal(), // web pages (no key): never
             'wipe_hours_after_recorded' => 24,
             'code' => $p->code,
             'student' => ['first_name' => $p->student['first_name'] ?? '', 'last_name' => $p->student['last_name'] ?? ''],
@@ -111,6 +111,20 @@ class Claims
         AuditEntry::record('lesson_claim_released', "practical {$c->enrollment->code}", ['claim' => $c->uid, 'lesson_id' => $c->lesson_id], $by);
 
         return true;
+    }
+
+    /** Give a whole class up: its claims without results are released; a dispatched class is cancelled and NexusLMS told. */
+    public function releaseClass(FieldClass $class, string $by): int
+    {
+        $released = 0;
+        foreach ($class->claims()->with('enrollment')->where('status', 'active')->get() as $c) {
+            $released += (int) $this->release($c, $by);
+        }
+        $class->update(['released_at' => now()]);
+        app(Dispatch::class)->classReleased($class); // the students choose again
+        AuditEntry::record('field_session_released', "session {$class->uid}", ['claims_released' => $released], $by);
+
+        return $released;
     }
 
     public function openClass(Instructor $i, ?string $label, string $date): FieldClass

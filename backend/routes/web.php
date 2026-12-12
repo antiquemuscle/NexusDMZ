@@ -35,7 +35,14 @@ Route::prefix('instructor')->middleware('dmz.kind:instructor')->group(function (
     Route::post('/setup/{token}', [PortalController::class, 'setPassword'])->middleware('throttle:10,1');
     Route::get('/setup/{token}/authenticator', [PortalController::class, 'showAuthenticator']);
     Route::post('/setup/{token}/authenticator', [PortalController::class, 'confirmAuthenticator'])->middleware('throttle:10,1');
-    Route::get('/', [PortalController::class, 'home'])->middleware('auth:instructor')->name('instructor.home');
+    Route::middleware('auth:instructor')->group(function () {
+        Route::get('/', [App\Http\Controllers\Instructor\DashboardController::class, 'home'])->name('instructor.home');
+        Route::post('/offers/{offerId}/claim', [App\Http\Controllers\Instructor\DashboardController::class, 'claimOffer']);
+        Route::get('/classes/{uid}', [App\Http\Controllers\Instructor\DashboardController::class, 'showClass']);
+        Route::post('/classes/{uid}/release', [App\Http\Controllers\Instructor\DashboardController::class, 'releaseClass']);
+        Route::get('/classes/{uid}/audit-pack', [App\Http\Controllers\Instructor\DashboardController::class, 'auditPack']);
+        Route::post('/claims/{uid}/release', [App\Http\Controllers\Instructor\DashboardController::class, 'releaseClaim']);
+    });
 });
 
 // The DMZ admin pages (intent/32 part 4, first slice): server-rendered.

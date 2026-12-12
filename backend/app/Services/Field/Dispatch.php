@@ -145,9 +145,9 @@ class Dispatch
      *
      * @return array{0: int, 1: array}
      */
-    public function claim(Instructor $i, string $offerId, FieldClientKey $key): array
+    public function claim(Instructor $i, string $offerId, ?FieldClientKey $key, string $via = 'field app'): array
     {
-        return DB::transaction(function () use ($i, $offerId, $key) {
+        return DB::transaction(function () use ($i, $offerId, $key, $via) {
             $offer = FieldOffer::with(['location', 'students.enrollment'])->where('uid', $offerId)->lockForUpdate()->first();
             if (! $offer || ! $i->locations()->where('field_locations.id', $offer->field_location_id)->exists()) {
                 return [404, ['error' => 'offer_not_found']];
@@ -178,11 +178,11 @@ class Dispatch
                 return [409, ['error' => 'offer_empty']];
             }
             $offer->update(['status' => 'claimed', 'instructor_id' => $i->id, 'field_class_id' => $class->id, 'claimed_at' => now()]);
-            AuditEntry::record('offer_claimed', "offer {$offer->uid}", ['session' => $class->uid, 'location' => $offer->location->name, 'date' => $offer->session_date->toDateString(), 'students' => count($students)], $i->email);
+            AuditEntry::record('offer_claimed', "offer {$offer->uid}", ['session' => $class->uid, 'location' => $offer->location->name, 'date' => $offer->session_date->toDateString(), 'students' => count($students), 'via' => $via], $i->email);
 
             return [201, ['offer_id' => $offer->uid, 'session_id' => $class->uid, 'label' => $class->label, 'session_date' => $class->session_date->toDateString(),
                 'location' => $offer->location->name, 'expires_at' => $class->expires_at->toIso8601ZuluString(),
-                'store_offline' => $key->offlinePackages() && ! $i->isExternal(), 'students' => $students]];
+                'store_offline' => (bool) $key?->offlinePackages() && ! $i->isExternal(), 'students' => $students]];
         });
     }
 
