@@ -18,12 +18,13 @@
           <span class="pill {{ $i->isActive() ? 'ok' : 'bad' }}">{{ $i->status }}</span>
           @if (! $i->hasAuthenticator())<span class="pill warn">not set up</span>@endif
           @if ($i->isLocked())<span class="pill bad">locked</span>@endif
+          @if ($i->lookup_locked_at)<span class="pill bad">lookups locked</span>@endif
         </td>
         <td class="muted">{{ $i->last_signed_in_at?->diffForHumans() ?? 'never' }}</td>
         <td>
           @unless ($ro)
           <form method="post" action="{{ route('admin.instructors.update', $i) }}" class="row">@csrf
-            @if ($i->isLocked())<button name="action" value="unlock" class="ghost">Unlock</button>@endif
+            @if ($i->isLocked() || $i->lookup_locked_at)<button name="action" value="unlock" class="ghost">Unlock</button>@endif
             @if ($i->isActive())<button name="action" value="suspend" class="ghost">Suspend</button>@else<button name="action" value="restore" class="ghost">Restore</button>@endif
             <button name="action" value="setup_link" class="ghost" title="Resets their password and authenticator">New setup link</button>
           </form>

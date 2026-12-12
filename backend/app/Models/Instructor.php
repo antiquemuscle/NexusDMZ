@@ -35,6 +35,7 @@ class Instructor extends Authenticatable
             'setup_token_expires_at' => 'datetime',
             'locked_until' => 'datetime',
             'last_signed_in_at' => 'datetime',
+            'lookup_locked_at' => 'datetime',
         ];
     }
 

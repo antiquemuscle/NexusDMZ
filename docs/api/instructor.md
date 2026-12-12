@@ -1,9 +1,11 @@
 # NexusDMZ instructor API: guide for the field kiosk
 
 **Format 1. Draft written 12 December 2026 for review by Hal and Luis.
-Built so far (stage 1, 12 Dec, local only): client keys, instructor
-accounts, sign-in with an authenticator code, `POST`/`DELETE /session` and
-`GET /me` (section 4.1). The rest is not built.** Decisions behind it: NexusLMS `intent/36` (practical lessons and
+Built (12 Dec, nexusdmz, not deployed): sections 2–4.7: client keys,
+instructor accounts and sign-in (stage 1), enrollments from the Sun
+(stage 2), lookup, claims, sessions, the package, results, files and status
+(stage 3). Not yet: the answer from NexusLMS (`at_sun`, `recorded`, stage
+6), dispatch (stage 4).** Decisions behind it: NexusLMS `intent/36` (practical lessons and
 the instructor DMZ) and `intent/32` round 9 (moving files), with Hal's
 `AEA-SPEC-INST-001 v2.1` decisions Q1–Q13. Anything marked *proposed* is
 ours to settle with you before it is built.
@@ -138,9 +140,8 @@ Answer:
   "code": "K7M4-9X2P-QR8D",
   "student": { "first_name": "Jordan", "last_name": "Example" },
   "school": { "id": "01m9b3wwqg82chmfcjnc1b3eg9", "name": "HarkinsSecurity.com (DT/Range)" },
-  "company_code": "ABC",
+  "customer_id": "cust-41",
   "course": { "id": 41, "title": "Level III Live Practicals" },
-  "online_prerequisites_complete": true,
   "lessons": [
     { "lesson_id": 9001, "version": 3, "title": "Live-fire range (B-27)",
       "status": "available" },
@@ -159,8 +160,13 @@ Answer:
 ### 4.3 Claim lessons: `POST /claims`
 
 ```json
-{ "code": "K7M4-9X2P-QR8D", "lesson_ids": [9001, 9002] }
+{ "code": "K7M4-9X2P-QR8D", "last_name": "Example", "lesson_ids": [9001, 9002] }
 ```
+
+- The enrollment is found as in a lookup (4.2): the last name, or
+  `"scanned": true`; misses count toward the same lock.
+- `lesson_ids` is a list, or `"all_available"`. Add `"session_id"` to put
+  the claims in a session you opened (4.3a), for a walk-in.
 
 - **One active claim per lesson** (Hal Q5). An instructor doing the whole
   course claims every lesson. Each lesson is claimed or refused on its
@@ -169,7 +175,15 @@ Answer:
   EXEC-OPS can change it), and is released by its instructor or EXEC-OPS.
 - Claiming a `retest_needed` lesson starts the next attempt.
 
-Answer: the claims, and **the package**.
+Answer (`201`, or `409` when nothing could be claimed): `refused`, each
+with `lesson_id` and `code` (`already_claimed` with `claimed_by`,
+`no_such_lesson`, `lesson_passed`, `lesson_held`, `lesson_awaiting_record`,
+`enrollment_closed`), and **`package`** (4.4) for the lessons claimed.
+Claiming a lesson you already hold gives the same claim back.
+
+- `GET /claims`: your live claims and those with results sent.
+- `DELETE /claims/{id}`: `204`, or `409 claim_has_results` once results
+  have arrived.
 
 ### 4.3a Claim a whole session: `POST /sessions`
 
@@ -290,7 +304,7 @@ the cluster sends without being asked for, and only here.
   "code": "K7M4-9X2P-QR8D",
   "student": { "first_name": "Jordan", "last_name": "Example" },
   "school": { "id": "01m9b3wwqg82chmfcjnc1b3eg9", "name": "HarkinsSecurity.com (DT/Range)" },
-  "company_code": "ABC",
+  "customer_id": "cust-41",
   "course": { "id": 41, "title": "Level III Live Practicals" },
   "claims": [
     {
@@ -398,8 +412,11 @@ offline laptop coming back online).
 - A result for an older `version` is accepted and recorded against that
   version.
 
-Answer: per result, whether it was accepted, and **the files the DMZ asks
-for**:
+Answer: per result, whether it was accepted, what is still missing, the
+mismatches between the values and the grade (reported, never changed), and
+**the files the DMZ asks for**. One result: `201` or its error status. A
+batch: `200` with each result's own answer (an `error` in place of a
+`status`), so one refusal never hides the rest.
 
 ```json
 {
@@ -407,6 +424,9 @@ for**:
     {
       "result_id": "7d0f6a2e-…",
       "status": "received",
+      "items_missing": [],
+      "mismatches": [ { "key": "b27_score", "value": 150,
+                        "note": "Graded pass, but this required item does not meet its rule." } ],
       "files_wanted": [
         { "file_ref": "b27_target", "file_id": "fil_01…", "upload": "/v1/field/files/fil_01…" },
         { "file_ref": "rel1", "file_id": "fil_02…", "upload": "/v1/field/files/fil_02…" }
@@ -418,6 +438,11 @@ for**:
 
 A file the cluster already holds with the same SHA-256 (a release signed
 once for two lessons) is not asked for again.
+
+Refusals per result: `422 invalid` (with `errors` by field, such as
+`values.b27_score`), `404 claim_not_found`, `409 claim_expired`,
+`409 attempt_already_sent` (send a correction), `409 result_conflict`.
+A grade of `dismissed` always comes with `safety_dismissal: true`.
 
 ### 4.6 Upload a file: `PUT /files/{file_id}`
 

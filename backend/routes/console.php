@@ -539,7 +539,7 @@ Artisan::command('dmz:instructor:unlock {email}', function (string $email) {
 
         return 1;
     }
-    $i->forceFill(['failed_attempts' => 0, 'locked_until' => null])->save();
+    $i->forceFill(['failed_attempts' => 0, 'locked_until' => null, 'lookup_locked_at' => null])->save();
     AuditEntry::record('instructor_unlock', "instructor {$i->uid}");
     $this->info("{$i->name} is unlocked.");
 })->purpose('Instructor DMZ: unlock an instructor after too many wrong sign-ins');

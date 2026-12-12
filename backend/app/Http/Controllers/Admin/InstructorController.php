@@ -52,7 +52,7 @@ class InstructorController
                 $instructor->forceFill(['status' => 'active'])->save();
                 break;
             case 'unlock':
-                $instructor->forceFill(['failed_attempts' => 0, 'locked_until' => null])->save();
+                $instructor->forceFill(['failed_attempts' => 0, 'locked_until' => null, 'lookup_locked_at' => null])->save();
                 break;
             case 'setup_link':
                 $link = $instructor->issueSetupLink();

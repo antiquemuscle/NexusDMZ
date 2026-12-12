@@ -9,6 +9,7 @@ use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Console\SeatController;
 use App\Http\Controllers\Enroll\EnrollController;
+use App\Http\Controllers\Field\DeskController;
 use App\Http\Controllers\Field\SessionController;
 use App\Http\Controllers\Intake\BankController;
 use App\Http\Controllers\Intake\CompanyController;
@@ -120,5 +121,17 @@ Route::prefix('field')->middleware(['dmz.kind:instructor', VerifyFieldClient::cl
     Route::middleware(VerifyFieldSession::class)->group(function () {
         Route::delete('/session', [SessionController::class, 'destroy']);
         Route::get('/me', [SessionController::class, 'me']);
+        // Stage 3: lookup, claims, classes, results and files (API 4.2-4.7).
+        Route::post('/enrollments/lookup', [DeskController::class, 'lookup']);
+        Route::post('/claims', [DeskController::class, 'claim']);
+        Route::get('/claims', [DeskController::class, 'claims']);
+        Route::get('/claims/{claimId}/package', [DeskController::class, 'package']);
+        Route::delete('/claims/{claimId}', [DeskController::class, 'release']);
+        Route::post('/sessions', [DeskController::class, 'openSession']);
+        Route::get('/sessions/{sessionId}/package', [DeskController::class, 'sessionPackage']);
+        Route::delete('/sessions/{sessionId}', [DeskController::class, 'closeSession']);
+        Route::post('/results', [DeskController::class, 'sendResults']);
+        Route::get('/results/{resultId}', [DeskController::class, 'result']);
+        Route::put('/files/{fileId}', [DeskController::class, 'upload']);
     });
 });
