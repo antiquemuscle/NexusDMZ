@@ -243,7 +243,7 @@ Artisan::command('dmz:sun:key:revoke {key_id}', function (string $key_id) {
     $this->info('Revoked.');
 })->purpose('On a satellite: revoke a Sun key');
 
-Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school ID (uid) it receives; none = every school}', function (string $name, string $url, string $key_id) {
+Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school ID (uid) it receives; none = every school} {--instructor : an instructor DMZ (receives practical enrollments only)}', function (string $name, string $url, string $key_id) {
     $keyId = $key_id;
     $secret = stream_isatty(STDIN) ? (string) $this->secret('Secret the satellite issued') : trim((string) stream_get_contents(STDIN));
     if (strlen($secret) < 32) {
@@ -252,8 +252,9 @@ Artisan::command('dmz:satellite:add {name} {url} {key_id} {--school=* : a school
         return 1;
     }
     $schools = $this->option('school') ?: null;
-    $satellite = Satellite::updateOrCreate(['name' => $name], ['url' => rtrim($url, '/'), 'key_id' => $keyId, 'secret' => Crypt::encryptString($secret), 'school_uids' => $schools]);
-    AuditEntry::record('satellite_added', "satellite {$name}", ['url' => $satellite->url, 'key_id' => $keyId, 'schools' => $schools ?? 'every school']);
+    $kind = $this->option('instructor') ? 'instructor' : 'satellite';
+    $satellite = Satellite::updateOrCreate(['name' => $name], ['url' => rtrim($url, '/'), 'key_id' => $keyId, 'secret' => Crypt::encryptString($secret), 'school_uids' => $schools, 'kind' => $kind]);
+    AuditEntry::record('satellite_added', "satellite {$name}", ['url' => $satellite->url, 'key_id' => $keyId, 'schools' => $schools ?? 'every school', 'kind' => $kind]);
     $this->info("Satellite {$name} saved. It receives ".($schools ? implode(', ', $schools) : 'every school').'.');
 })->purpose('On the Sun: add (or update) a satellite DMZ to push to');
 
@@ -301,7 +302,7 @@ Artisan::command('dmz:satellite:list', function (SunPush $push) {
     $rows = Satellite::orderBy('id')->get()->map(function (Satellite $s) use ($push) {
         $b = $push->backlog($s);
 
-        return [$s->name, $s->url, $s->status, $s->school_uids ? implode(' ', $s->school_uids) : 'every school', "{$b['feed']} / {$b['questions']}", $s->last_ok_at?->toDateTimeString() ?? '-',
+        return [$s->name.($s->kind === 'instructor' ? ' (instructor DMZ)' : ''), $s->url, $s->status, $s->school_uids ? implode(' ', $s->school_uids) : 'every school', $s->kind === 'instructor' ? "{$b['practical']} practical" : "{$b['feed']} / {$b['questions']}", $s->last_ok_at?->toDateTimeString() ?? '-',
             ($s->heartbeat_at?->toDateTimeString() ?? '-')." (missed {$s->missed_beats} in a row; {$s->beats_ok} ok / {$s->beats_missed} missed)", $s->last_error ? mb_substr($s->last_error, 0, 60) : ''];
     });
     $this->table(['Name', 'URL', 'Status', 'Schools', 'To send (feed / questions)', 'Last good push', 'Last heartbeat', 'Last error'], $rows);

@@ -87,7 +87,7 @@ class BacklogAlerts
             $t = Heartbeat::thresholdsFor($s);
             $b = $this->push->backlog($s);
             $updates = InboundRequest::where('satellite_id', $s->id)->where('seq', '>', (int) $s->change_cursor)->count();
-            $backlog = array_filter(['records' => $b['feed'], 'question versions' => $b['questions'], 'enrollment updates' => $updates]);
+            $backlog = array_filter(['records' => $b['feed'], 'question versions' => $b['questions'], 'practical enrollments' => $b['practical'] ?? 0, 'enrollment updates' => $updates]);
             if ((int) $s->missed_beats >= $t['warning']) {
                 $found["satellite:{$s->id}"] = ['kind' => 'satellite_unreachable', 'name' => $s->name.' ('.$s->url.')',
                     'since' => $s->heartbeat_at ?? $s->created_at, 'backlog' => $backlog + ['missed heartbeats in a row' => (int) $s->missed_beats],

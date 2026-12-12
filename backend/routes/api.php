@@ -14,6 +14,7 @@ use App\Http\Controllers\Intake\BankController;
 use App\Http\Controllers\Intake\CompanyController;
 use App\Http\Controllers\Intake\EventController;
 use App\Http\Controllers\Intake\InboxController;
+use App\Http\Controllers\Intake\PracticalController;
 use App\Http\Controllers\Intake\StudentController;
 use App\Http\Controllers\Intake\SunController;
 use App\Http\Middleware\VerifyConsoleSignature;
@@ -39,6 +40,9 @@ Route::middleware(['dmz.kind:cluster', VerifySchoolSignature::class])->group(fun
     Route::get('/inbox', [InboxController::class, 'index']);
     Route::post('/inbox/results', [InboxController::class, 'results']);
     Route::put('/students/profile', [InboxController::class, 'profile']);
+    // Instructor DMZ stage 2 (intent/36): practical enrollments and preferences, kept for the instructor DMZ only.
+    Route::put('/practical/enrollments', [PracticalController::class, 'enrollments']);
+    Route::put('/practical/preferences', [PracticalController::class, 'preferences']);
 });
 
 /*

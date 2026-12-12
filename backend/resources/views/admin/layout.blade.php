@@ -16,6 +16,9 @@
     @if (auth()->user()->allows('field.instructors'))
     <a href="{{ route('admin.instructors') }}" class="{{ request()->routeIs('admin.instructors*') ? 'on' : '' }}">Instructors</a>
     @endif
+    @if (auth()->user()->allows('field.enrollments'))
+    <a href="{{ route('admin.practicals') }}" class="{{ request()->routeIs('admin.practicals*') ? 'on' : '' }}">Practical enrollments</a>
+    @endif
     @if (auth()->user()->allows('field.clients'))
     <a href="{{ route('admin.clients') }}" class="{{ request()->routeIs('admin.clients*') ? 'on' : '' }}">Clients</a>
     @endif

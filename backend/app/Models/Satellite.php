@@ -12,7 +12,7 @@ class Satellite extends Model
 
     protected $hidden = ['secret'];
 
-    protected $attributes = ['feed_cursor' => 0, 'question_cursor' => 0, 'change_cursor' => 0, 'push_seconds' => 60, 'status' => 'active'];
+    protected $attributes = ['feed_cursor' => 0, 'question_cursor' => 0, 'change_cursor' => 0, 'practical_cursor' => 0, 'kind' => 'satellite', 'push_seconds' => 60, 'status' => 'active'];
 
     protected function casts(): array
     {

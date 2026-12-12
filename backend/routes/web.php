@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\OversightController;
 use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\PeopleController;
+use App\Http\Controllers\Admin\PracticalController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\SatelliteController;
 use App\Http\Controllers\Admin\SchoolController;
@@ -89,6 +90,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/instructors', [InstructorController::class, 'index'])->name('instructors');
         Route::post('/instructors', [InstructorController::class, 'store']);
         Route::post('/instructors/{instructor}', [InstructorController::class, 'update'])->name('instructors.update');
+        Route::get('/practicals', [PracticalController::class, 'index'])->name('practicals');
+        Route::get('/practicals/{practical}', [PracticalController::class, 'show'])->name('practicals.show');
         Route::get('/clients', [FieldClientController::class, 'index'])->name('clients');
         Route::post('/clients', [FieldClientController::class, 'store']);
         Route::post('/clients/{key}/revoke', [FieldClientController::class, 'revoke'])->name('clients.revoke');

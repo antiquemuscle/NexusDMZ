@@ -36,6 +36,7 @@ class Level extends Model
         'sun.audit' => ['Audit log', false],
         'sun.levels' => ['Levels and admins (this dashboard)', true],
         'field.instructors' => ['Instructor DMZ: field instructors', true],
+        'field.enrollments' => ['Instructor DMZ: practical enrollments received from the Sun', false],
         'field.clients' => ['Instructor DMZ: client keys for field apps', true],
     ];
 

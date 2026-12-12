@@ -10,6 +10,7 @@ use App\Models\InboundRequest;
 use App\Models\Invitation;
 use App\Models\Level;
 use App\Models\Person;
+use App\Models\PracticalEnrollment;
 use App\Models\Question;
 use App\Models\QuestionVersion;
 use App\Models\Report;
@@ -59,6 +60,9 @@ class SunPush
             return ['sent' => 0, 'error' => null];
         }
         try {
+            if ($satellite->kind === 'instructor') {
+                return $this->pushPractical($satellite, $maxBatches);
+            }
             $sent = 0;
             $this->schoolCache = []; // names may have changed since the last run
             $this->companyCache = [];
@@ -107,9 +111,14 @@ class SunPush
         }
     }
 
-    /** How many feed rows and question versions are still to go. @return array{feed: int, questions: int} */
+    /** How many feed rows and question versions (instructor DMZ: practical enrollments) are still to go. @return array{feed: int, questions: int, practical?: int} */
     public function backlog(Satellite $satellite): array
     {
+        if ($satellite->kind === 'instructor') {
+            return ['feed' => 0, 'questions' => 0, 'practical' => PracticalEnrollment::where('seq', '>', $satellite->practical_cursor)
+                ->when($satellite->school_uids !== null, fn ($q) => $q->whereIn('school_uid', $satellite->school_uids))->count()];
+        }
+
         return [
             'feed' => FeedItem::where('id', '>', $satellite->feed_cursor)->count(),
             'questions' => QuestionVersion::where('id', '>', $satellite->question_cursor)->count(),
@@ -369,6 +378,48 @@ class SunPush
         app(BacklogAlerts::class)->fromSatellite($satellite, (array) $response->json('alerts', []));
 
         return null;
+    }
+
+    /**
+     * To an instructor DMZ (intent/36 stage 2): practical enrollments only,
+     * in the Sun's change order. Nothing from the satellite streams goes
+     * there, and practical enrollments go nowhere else (decision 125).
+     *
+     * @return array{sent: int, error: ?string}
+     */
+    private function pushPractical(Satellite $satellite, int $maxBatches): array
+    {
+        $sent = 0;
+        $schools = $satellite->school_uids;
+        for ($i = 0; $i < $maxBatches; $i++) {
+            $rows = PracticalEnrollment::where('seq', '>', $satellite->practical_cursor)->orderBy('seq')->limit(self::BATCH)->get();
+            if ($rows->isEmpty()) {
+                break;
+            }
+            $items = $rows->filter(fn ($r) => $schools === null || in_array($r->school_uid, $schools, true))->map->toPush()->values()->all();
+            if ($items !== [] && ($error = $this->sendPractical($satellite, $items))) {
+                return $this->failed($satellite, $sent, $error);
+            }
+            $satellite->update(['practical_cursor' => $rows->last()->seq]);
+            $sent += count($items);
+        }
+        $satellite->update(['last_push_at' => now(), 'last_ok_at' => now(), 'last_error' => null]);
+
+        return ['sent' => $sent, 'error' => null];
+    }
+
+    private function sendPractical(Satellite $satellite, array $items): ?string
+    {
+        $body = json_encode(['format_version' => '1', 'items' => $items], JSON_UNESCAPED_SLASHES);
+        try {
+            $response = Http::withHeaders(Signature::headers($satellite->key_id, $satellite->secretValue(), 'POST', self::PATH, $body) + ['Accept' => 'application/json'])
+                ->withBody($body, 'application/json')->timeout(60)
+                ->post(rtrim($satellite->url, '/').self::PATH);
+        } catch (\Throwable $e) {
+            return 'Could not reach the instructor DMZ: '.$e->getMessage();
+        }
+
+        return $response->successful() ? null : "The instructor DMZ answered {$response->status()}: ".mb_substr($response->body(), 0, 500);
     }
 
     private function failed(Satellite $satellite, int $sent, string $error): array

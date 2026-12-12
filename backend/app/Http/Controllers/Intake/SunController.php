@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Intake;
 
 use App\Models\Setting;
 use App\Services\Enroll\EnrollmentIntake;
+use App\Services\Field\PracticalIntake;
+use App\Services\Field\PracticalRules;
 use App\Services\Relay\Handup;
 use App\Services\Relay\SatelliteIntake;
+use App\Support\DmzKind;
 use Illuminate\Http\Request;
 
 /** POST /v1/sun/batch: a satellite receives what its Sun pushes (App\Services\Relay). */
@@ -13,6 +16,22 @@ class SunController
 {
     public function batch(Request $request, SatelliteIntake $intake, Handup $handup)
     {
+        // The instructor DMZ receives practical enrollments only (intent/36 stage 2).
+        if (DmzKind::isInstructor()) {
+            $data = $request->validate([
+                'format_version' => ['required', 'in:1'],
+                'items' => ['present', 'array', 'max:500'],
+                'items.*.kind' => ['required', 'in:practical_enrollment'],
+                'items.*.seq' => ['required', 'integer', 'min:1'],
+                'items.*.school.uid' => ['required', 'string', 'max:26'],
+                'items.*.school.name' => ['required', 'string', 'max:255'],
+                'items.*.lms_updated_at' => ['nullable', 'date'],
+                'items.*.preferences' => ['nullable', 'array'],
+            ] + PracticalRules::enrollment('items.*.')
+              + collect(PracticalRules::preferences('items.*.preferences.'))->except('items.*.preferences.lms_enrollment_id')->all());
+
+            return response()->json(['format_version' => '1'] + app(PracticalIntake::class)->apply($data['items']));
+        }
         $data = $request->validate([
             'format_version' => ['required', 'in:1'],
             'items' => ['present', 'array', 'max:500'],

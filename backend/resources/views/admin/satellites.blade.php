@@ -11,12 +11,12 @@
     @forelse ($satellites as $row)
       @php($s = $row['satellite'])
       <tr>
-        <td>{{ $s->name }}<br><span class="muted">{{ $s->url }}</span></td>
+        <td>{{ $s->name }}@if ($s->kind === 'instructor') <span class="pill">instructor DMZ</span>@endif<br><span class="muted">{{ $s->url }}</span></td>
         <td><span class="pill {{ $s->status === 'active' && ! $s->last_error ? 'ok' : 'bad' }}">{{ $s->last_error ? 'failing' : $s->status }}</span></td>
         <td>{{ $row['schools'] }}</td>
         <td>{{ $s->company_ids === null ? 'Every company' : implode(', ', $s->company_ids) }}</td>
         <td>{{ $s->push_seconds }} s</td>
-        <td>{{ $row['backlog']['feed'] }} records, {{ $row['backlog']['questions'] }} question versions</td>
+        <td>@if ($s->kind === 'instructor'){{ $row['backlog']['practical'] }} practical enrollments @else{{ $row['backlog']['feed'] }} records, {{ $row['backlog']['questions'] }} question versions @endif</td>
         <td class="muted">{{ $s->last_ok_at?->diffForHumans() ?? 'never' }}</td>
         @php($t = \App\Services\Relay\Heartbeat::thresholdsFor($s))
         <td><span class="pill {{ $s->missed_beats >= $t['warning'] ? 'bad' : ($s->missed_beats > 0 ? 'warn' : 'ok') }}">{{ $s->missed_beats ? $s->missed_beats.' missed in a row' : 'answering' }}</span><br><span class="muted">last {{ $s->heartbeat_at?->diffForHumans() ?? 'never' }} · {{ number_format($s->beats_ok) }} ok, {{ number_format($s->beats_missed) }} missed · alert at {{ $t['warning'] }}, critical at {{ $t['critical'] }}</span></td>

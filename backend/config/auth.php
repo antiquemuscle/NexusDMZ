@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Instructor;
 use App\Models\User;
 
 return [
@@ -69,7 +70,7 @@ return [
     'providers' => [
         'instructors' => [
             'driver' => 'eloquent',
-            'model' => App\Models\Instructor::class,
+            'model' => Instructor::class,
         ],
 
         'users' => [

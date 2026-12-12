@@ -203,3 +203,53 @@ school's inbox may also hold console seat lines: `seats` (`lms_group_id`,
 `seats_added`, and `seat_revoke` (`seat_id`, `reason`, `by`, `console`)
 answered `seat_revoked`, or `refused` with a message.
 
+
+## Instructor DMZ: practical enrollments (intent/36, stage 2, 2026-12-12)
+
+Practical courses are graded in the field. NexusLMS sends each practical
+enrollment, with its course bundle, and the student's "When and where"
+choices to the **Sun**. The Sun keeps them apart from everything else and
+pushes them **only to instructor DMZs** (`dmz:satellite:add … --instructor`),
+never to a satellite (intent/32 decision 125). Instructor API: 4.3b and 4.4.
+
+### `PUT /v1/practical/enrollments`
+
+Up to 100 per call; send one again whenever its lessons, status or student
+name change. Keyed by the school and `lms_enrollment_id`.
+
+```json
+{ "format_version": "1", "enrollments": [ {
+  "lms_enrollment_id": 501, "code": "K7M4-9X2P-QR8D", "status": "open",
+  "customer_id": "cust-41",
+  "student": { "first_name": "Jordan", "last_name": "Example", "email": "jordan@example.com" },
+  "course": { "id": 41, "title": "Live Practicals: Level III" },
+  "lessons": [ { "lesson_id": 9001, "version": 3, "title": "Live-fire range (B-27)",
+    "template": "range_b27", "expected_hours": 2,
+    "required_documents": ["release_rel_001", "host_range_waiver"],
+    "items": [ { "key": "range_qualification.b27_score", "label": "B-27 score", "kind": "score",
+                 "max": 250, "pass_mark": 175, "required_to_pass": true, "client_visible": true } ] } ],
+  "updated_at": "2026-12-12T17:00:00Z" } ] }
+```
+
+- `code`: the practical code, `XXXX-XXXX-XXXX` (capitals and digits).
+- `status`: `open`, `closed` (finished) or `withdrawn`.
+- Item `kind`: `pass_fail`, `rating`, `score`, `number`, `hours`,
+  `attachment`, `note`; optional `max`, `pass_mark`, `min`, `document_type`.
+- **Only these fields are kept.** Anything else sent is dropped, so nothing
+  about the student beyond name and email reaches the instructor DMZ.
+- Answer, per enrollment: `created`, `updated`, `unchanged`, or
+  `code_in_use` (another enrollment already has that code; nothing stored).
+
+### `PUT /v1/practical/preferences`
+
+The student's (or staff's) "When and where" choice, sent on every change.
+
+```json
+{ "format_version": "1", "preferences": [ {
+  "lms_enrollment_id": 501, "preferred_date": "2026-12-19", "alternate_date": "2026-12-20",
+  "locations": ["DFW Local", "Waco / Central TX"], "entered_by": "student",
+  "updated_at": "2026-12-12T17:20:00Z" } ] }
+```
+
+Answer, per record: `stored`, `unchanged`, or `unknown_enrollment` (send the
+enrollment first).
