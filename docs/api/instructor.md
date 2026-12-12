@@ -4,8 +4,8 @@
 Built (12 Dec, nexusdmz, not deployed): sections 2–4.7: client keys,
 instructor accounts and sign-in (stage 1), enrollments from the Sun
 (stage 2), lookup, claims, sessions, the package, results, files and status
-(stage 3). Not yet: the answer from NexusLMS (`at_sun`, `recorded`, stage
-6), dispatch (stage 4).** Decisions behind it: NexusLMS `intent/36` (practical lessons and
+(stage 3), dispatch (4.8, stage 4). Not yet: carrying results and class
+notices up to the Sun and NexusLMS (`at_sun`, `recorded`, stage 6).** Decisions behind it: NexusLMS `intent/36` (practical lessons and
 the instructor DMZ) and `intent/32` round 9 (moving files), with Hal's
 `AEA-SPEC-INST-001 v2.1` decisions Q1–Q13. Anything marked *proposed* is
 ours to settle with you before it is built.
@@ -87,6 +87,8 @@ All paths start `/v1/field`. Bodies are JSON unless stated.
 | `POST /sessions` | Claim lessons for a whole class at once; returns one session package. |
 | `GET /sessions/{session_id}/package` | Download the session package again. |
 | `DELETE /sessions/{session_id}` | Release every claim the session still holds. |
+| `GET /offers` | Proposed classes at my locations (dispatch, 4.8). |
+| `POST /offers/{offer_id}/claim` | Claim a proposed class: the first to claim gets it. |
 | `POST /results` | Send results, one or many (an offline laptop sends its batch). |
 | `PUT /files/{file_id}` | Upload an attachment the DMZ asked for. |
 | `GET /results/{result_id}` | Where a result is: received, filed, recorded in NexusLMS. |
@@ -477,6 +479,37 @@ file (same SHA-256), the instructor DMZ deletes its copy.
 | `recorded` | NexusLMS accepted the grade and loaded the fields and files. `outcome` is the grade: `passed`, `retest_needed` or `held` (a dismissal). |
 | `awaiting_approval` | A correction after a certificate, waiting for the school. |
 | `refused` | NexusLMS refused it; `reason` says why. |
+
+### 4.8 Dispatch: proposed classes (`GET /offers`, `POST /offers/{offer_id}/claim`)
+
+From the students' "When and where" choices (4.3b), Operations groups the
+students waiting for a class: first by course and **preferred date**, then
+at the **location** that fits the most of them (first choice 3 points, any
+other choice 1). Each student is tagged with how well it fits:
+`EXACT_DATE_LOC1`, `EXACT_DATE_BACKUP_LOC`, or `BEST_FIT_DATE_CONSOLIDATED`
+(a location they didn't choose). Up to 40 students per class. Grouping again
+replaces the classes nobody has claimed; claimed classes stay.
+
+`GET /offers` lists the proposed classes at **your** locations (Operations
+assigns them), from today on. Before you claim, students show as first name
+and last initial:
+
+```json
+{ "offers": [ {
+  "offer_id": "off_01…", "session_date": "2026-12-19", "location": "DFW Local",
+  "school": { "id": "01m9…", "name": "HarkinsSecurity.com (DT/Range)" },
+  "course": { "id": 41, "title": "Live Practicals: Level III" },
+  "students": [ { "name": "Jordan E.", "fit": "EXACT_DATE_LOC1", "lessons": 4 } ] } ] }
+```
+
+`POST /offers/{offer_id}/claim`: **the first to claim gets the class.** It
+opens a session (4.3a) for the date with every free lesson of every student
+claimed, and answers like `POST /sessions` (`session_id`, `students` with
+their packages, `location`). Later claims get `409 offer_taken`; an offer
+not at your locations is `404 offer_not_found`. NexusLMS is told the
+student's class is set (date and place), which locks their "When and
+where" panel. Releasing the session (`DELETE /sessions/{id}`) cancels the
+class and tells NexusLMS, so the students choose again.
 
 ## 5. Who sees what
 

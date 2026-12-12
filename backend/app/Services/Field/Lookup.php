@@ -79,11 +79,11 @@ class Lookup
      * available | claimed (by someone else, name only) | mine | awaiting_record
      * (results sent, not yet in NexusLMS) | retest_needed | held | passed.
      */
-    public function lessonState(PracticalEnrollment $p, int $lessonId, Instructor $i): array
+    public function lessonState(PracticalEnrollment $p, int $lessonId, ?Instructor $i = null): array
     {
         $claim = FieldClaim::with('instructor')->where('practical_enrollment_id', $p->id)->where('lesson_id', $lessonId)->live()->first();
         if ($claim) {
-            return $claim->instructor_id === $i->id ? ['status' => 'mine', 'claim_id' => $claim->uid] : ['status' => 'claimed', 'claimed_by' => $claim->instructor->name];
+            return $claim->instructor_id === $i?->id ? ['status' => 'mine', 'claim_id' => $claim->uid] : ['status' => 'claimed', 'claimed_by' => $claim->instructor->name];
         }
         $last = FieldResult::where('practical_enrollment_id', $p->id)->where('lesson_id', $lessonId)->where('kind', 'attempt')->latest('id')->first();
         if (! $last) {

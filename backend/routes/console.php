@@ -10,6 +10,7 @@ use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
 use App\Models\FieldClientKey;
+use App\Models\FieldLocation;
 use App\Models\FieldSession;
 use App\Models\Group;
 use App\Models\Instructor;
@@ -26,6 +27,7 @@ use App\Models\User;
 use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Feed;
+use App\Services\Field\Dispatch;
 use App\Services\Keys;
 use App\Services\Purge;
 use App\Services\Relay\Heartbeat;
@@ -577,3 +579,36 @@ Artisan::command('dmz:field:revoke {prefix}', function (string $prefix) {
 Artisan::command('dmz:field:keys', function () {
     $this->table(['Prefix', 'Kind', 'Label', 'Last used', 'Revoked'], FieldClientKey::latest()->get()->map(fn ($k) => [$k->prefix, $k->kind, $k->label, $k->last_used_at?->toDateTimeString() ?? 'never', $k->revoked_at?->toDateTimeString() ?? '']));
 })->purpose('Instructor DMZ: list field app client keys');
+
+/* Instructor DMZ stage 4: dispatch. */
+Artisan::command('dmz:location:add {name}', function (string $name) {
+    if (FieldLocation::byName($name)) {
+        $this->error('That location is already on the list.');
+
+        return 1;
+    }
+    FieldLocation::create(['name' => trim($name)]);
+    AuditEntry::record('location_added', 'location '.trim($name));
+    $this->info('Added.');
+})->purpose('Instructor DMZ: add a practical location (same name as in NexusLMS School Settings)');
+
+Artisan::command('dmz:instructor:locations {email} {locations* : location names}', function (string $email, array $locations) {
+    $i = Instructor::where('email', strtolower(trim($email)))->first();
+    $found = collect($locations)->map(fn ($n) => FieldLocation::byName($n));
+    if (! $i || $found->contains(null)) {
+        $this->error('No instructor has that email, or a location is not on the list.');
+
+        return 1;
+    }
+    $i->locations()->sync($found->pluck('id')->all());
+    AuditEntry::record('instructor_locations', "instructor {$i->uid}", ['locations' => $found->pluck('name')->all()]);
+    $this->info("{$i->name}: ".$found->pluck('name')->implode(', '));
+})->purpose('Instructor DMZ: set the locations an instructor works (replaces their list)');
+
+Artisan::command('dmz:dispatch:group', function (Dispatch $dispatch) {
+    $r = $dispatch->group('console command');
+    $this->info($r['offers'].' proposed '.($r['offers'] === 1 ? 'class' : 'classes').' for '.$r['students'].' '.($r['students'] === 1 ? 'student' : 'students').'.');
+    if ($r['no_location']) {
+        $this->warn('Not placed (no known location): '.implode(', ', $r['no_location']));
+    }
+})->purpose('Instructor DMZ: group waiting students into proposed classes (replaces unclaimed proposals)');

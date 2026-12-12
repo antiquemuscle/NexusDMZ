@@ -104,6 +104,11 @@ class Instructor extends Authenticatable
         return $i && $i->setup_token_expires_at?->isFuture() ? $i : null;
     }
 
+    public function locations()
+    {
+        return $this->belongsToMany(FieldLocation::class, 'instructor_locations');
+    }
+
     public function sessions()
     {
         return $this->hasMany(FieldSession::class);

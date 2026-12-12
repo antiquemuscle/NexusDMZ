@@ -26,13 +26,14 @@ class AdminLevel
         'audit' => ['audit', 'sun.audit'], 'levels' => ['levels', 'sun.levels'],
         'instructors' => ['instructors', 'field.instructors'], 'clients' => ['clients', 'field.clients'],
         'practicals' => ['practicals', 'field.enrollments'],
+        'dispatch' => ['dispatch', 'field.dispatch'], 'locations' => ['locations', 'field.dispatch'],
     ];
 
     /** Admin pages on the instructor DMZ (intent/36); the Sun's and satellites' other pages aren't there. */
-    public const INSTRUCTOR_DMZ_PAGES = ['instructors', 'clients', 'practicals', 'audit'];
+    public const INSTRUCTOR_DMZ_PAGES = ['instructors', 'clients', 'practicals', 'dispatch', 'locations', 'audit'];
 
     /** Pages only the instructor DMZ has. */
-    public const FIELD_PAGES = ['instructors', 'clients', 'practicals'];
+    public const FIELD_PAGES = ['instructors', 'clients', 'practicals', 'dispatch', 'locations'];
 
     /** Pages every signed-in admin may use. */
     private const OPEN = ['login', 'logout', 'password', 'set-password'];

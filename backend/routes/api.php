@@ -133,5 +133,8 @@ Route::prefix('field')->middleware(['dmz.kind:instructor', VerifyFieldClient::cl
         Route::post('/results', [DeskController::class, 'sendResults']);
         Route::get('/results/{resultId}', [DeskController::class, 'result']);
         Route::put('/files/{fileId}', [DeskController::class, 'upload']);
+        // Stage 4: dispatch (API 4.8).
+        Route::get('/offers', [DeskController::class, 'offers']);
+        Route::post('/offers/{offerId}/claim', [DeskController::class, 'claimOffer']);
     });
 });

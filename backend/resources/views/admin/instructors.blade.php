@@ -8,12 +8,20 @@
 <form method="get" class="row" style="margin-bottom:12px"><label>Search<input name="q" value="{{ $q }}" placeholder="Name, email or licence"></label><button class="ghost">Search</button></form>
 <div class="card">
   <table>
-    <tr><th>Instructor</th><th>Licence</th><th>Type</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+    <tr><th>Instructor</th><th>Licence</th><th>Type</th><th>Locations</th><th>Status</th><th>Last sign-in</th><th></th></tr>
     @forelse ($instructors as $i)
       <tr>
         <td>{{ $i->name }}<br><span class="muted">{{ $i->email }}</span></td>
         <td class="mono">{{ $i->licence_no ?: '—' }}</td>
         <td>{{ $i->type }}</td>
+        <td>
+          @if ($canDispatch && $locations->isNotEmpty())
+          <form method="post" action="{{ route('admin.instructors.locations', $i) }}">@csrf
+            @foreach ($locations as $l)<label style="display:block;font-size:13px"><input type="checkbox" name="locations[]" value="{{ $l->id }}" @checked($i->locations->contains($l->id))> {{ $l->name }}</label>@endforeach
+            <button class="ghost" style="margin-top:4px">Save</button>
+          </form>
+          @else{{ $i->locations->pluck('name')->implode(', ') ?: '—' }}@endif
+        </td>
         <td>
           <span class="pill {{ $i->isActive() ? 'ok' : 'bad' }}">{{ $i->status }}</span>
           @if (! $i->hasAuthenticator())<span class="pill warn">not set up</span>@endif
@@ -32,7 +40,7 @@
         </td>
       </tr>
     @empty
-      <tr><td colspan="6" class="muted">No instructors yet.</td></tr>
+      <tr><td colspan="7" class="muted">No instructors yet.</td></tr>
     @endforelse
   </table>
   {{ $instructors->links() }}

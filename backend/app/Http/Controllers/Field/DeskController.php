@@ -9,6 +9,7 @@ use App\Models\FieldFile;
 use App\Models\FieldResult;
 use App\Models\FieldSession;
 use App\Services\Field\Claims;
+use App\Services\Field\Dispatch;
 use App\Services\Field\Lookup;
 use App\Services\Field\Results;
 use Illuminate\Http\Request;
@@ -185,6 +186,7 @@ class DeskController
             $released += (int) $this->claims->release($c, $i->email);
         }
         $class->update(['released_at' => now()]);
+        app(Dispatch::class)->classReleased($class); // a dispatched class: the students choose again
         AuditEntry::record('field_session_released', "session {$class->uid}", ['claims_released' => $released], $i->email);
 
         return response()->noContent();
@@ -194,6 +196,21 @@ class DeskController
     {
         return ['session_id' => $class->uid, 'label' => $class->label, 'session_date' => $class->session_date->toDateString(),
             'expires_at' => $class->expires_at->toIso8601ZuluString(), 'store_offline' => $session->clientKey->offlinePackages() && ! $session->instructor->isExternal()];
+    }
+
+    /** 4.8: proposed classes at my locations (dispatch). */
+    public function offers(Request $request, Dispatch $dispatch)
+    {
+        return response()->json(['format_version' => '1', 'offers' => $dispatch->offersFor($this->session($request)->instructor)->map(fn ($o) => $dispatch->preview($o))->values()->all()]);
+    }
+
+    /** 4.8: the first to claim a proposed class gets it. */
+    public function claimOffer(Request $request, Dispatch $dispatch, string $offerId)
+    {
+        $session = $this->session($request);
+        [$status, $body] = $dispatch->claim($session->instructor, $offerId, $session->clientKey);
+
+        return response()->json(['format_version' => '1'] + $body, $status);
     }
 
     /** 4.5 */

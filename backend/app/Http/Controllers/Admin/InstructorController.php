@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Models\AuditEntry;
+use App\Models\FieldLocation;
 use App\Models\Instructor;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,9 +20,11 @@ class InstructorController
         $q = trim((string) $request->query('q', ''));
         $instructors = Instructor::query()
             ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('name', 'ilike', "%{$q}%")->orWhere('email', 'ilike', "%{$q}%")->orWhere('licence_no', 'ilike', "%{$q}%")))
-            ->orderBy('name')->paginate(50)->withQueryString();
+            ->with('locations')->orderBy('name')->paginate(50)->withQueryString();
 
-        return view('admin.instructors', ['instructors' => $instructors, 'q' => $q]);
+        return view('admin.instructors', ['instructors' => $instructors, 'q' => $q,
+            'locations' => FieldLocation::where('active', true)->orderBy('name')->get(),
+            'canDispatch' => $request->user()->allows('field.dispatch.change')]);
     }
 
     public function store(Request $request)
