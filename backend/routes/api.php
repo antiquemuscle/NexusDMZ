@@ -44,6 +44,10 @@ Route::middleware(['dmz.kind:cluster', VerifySchoolSignature::class])->group(fun
     // Instructor DMZ stage 2 (intent/36): practical enrollments and preferences, kept for the instructor DMZ only.
     Route::put('/practical/enrollments', [PracticalController::class, 'enrollments']);
     Route::put('/practical/preferences', [PracticalController::class, 'preferences']);
+    // Stage 6: results and class notices from the instructor DMZ, collected by NexusLMS; its answers go back down.
+    Route::get('/practical/inbox', [PracticalController::class, 'inbox']);
+    Route::post('/practical/inbox/answers', [PracticalController::class, 'answers']);
+    Route::get('/practical/files/{fileId}', [PracticalController::class, 'file']);
 });
 
 /*
@@ -110,6 +114,7 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
 Route::prefix('sun')->middleware(VerifySunSignature::class)->group(function () {
     Route::get('/ping', fn () => response()->json(['ok' => true, 'role' => 'satellite']));
     Route::post('/batch', [SunController::class, 'batch']);
+    Route::get('/files/{fileId}', [SunController::class, 'file'])->middleware('dmz.kind:instructor');
 });
 
 /*

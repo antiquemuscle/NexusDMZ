@@ -181,6 +181,9 @@ class Results
     {
         if (in_array($result->status, ['received', 'filed'], true)) {
             $result->update(['status' => $result->files()->whereNull('path')->exists() ? 'received' : 'filed']);
+            if ($result->status === 'filed') {
+                Upward::queueResult($result); // stage 6: handed up to the Sun on its next push
+            }
         }
     }
 

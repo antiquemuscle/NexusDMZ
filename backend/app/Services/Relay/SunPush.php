@@ -11,6 +11,7 @@ use App\Models\Invitation;
 use App\Models\Level;
 use App\Models\Person;
 use App\Models\PracticalEnrollment;
+use App\Models\PracticalUp;
 use App\Models\Question;
 use App\Models\QuestionVersion;
 use App\Models\Report;
@@ -381,45 +382,59 @@ class SunPush
     }
 
     /**
-     * To an instructor DMZ (intent/36 stage 2): practical enrollments only,
-     * in the Sun's change order. Nothing from the satellite streams goes
-     * there, and practical enrollments go nowhere else (decision 125).
+     * To an instructor DMZ (intent/36 stages 2, 6): practical enrollments
+     * only, in the Sun's change order (nothing from the satellite streams
+     * goes there, and practical enrollments go nowhere else, decision 125),
+     * with acknowledgements and NexusLMS's answers. The answer hands up
+     * results and class notices; their files are then fetched by request.
+     * Every cycle sends at least once, so what waits there comes up.
      *
      * @return array{sent: int, error: ?string}
      */
     private function pushPractical(Satellite $satellite, int $maxBatches): array
     {
+        $relay = app(PracticalRelay::class);
         $sent = 0;
         $schools = $satellite->school_uids;
         for ($i = 0; $i < $maxBatches; $i++) {
             $rows = PracticalEnrollment::where('seq', '>', $satellite->practical_cursor)->orderBy('seq')->limit(self::BATCH)->get();
-            if ($rows->isEmpty()) {
+            $acks = $relay->acksFor($satellite);
+            $answers = $relay->answersFor($satellite);
+            if ($i > 0 && $rows->isEmpty() && $acks === [] && $answers === []) {
                 break;
             }
             $items = $rows->filter(fn ($r) => $schools === null || in_array($r->school_uid, $schools, true))->map->toPush()->values()->all();
-            if ($items !== [] && ($error = $this->sendPractical($satellite, $items))) {
+            [$error, $up] = $this->sendPractical($satellite, $items, $acks, $answers);
+            if ($error) {
                 return $this->failed($satellite, $sent, $error);
             }
-            $satellite->update(['practical_cursor' => $rows->last()->seq]);
-            $sent += count($items);
+            PracticalUp::whereIn('id', array_column($acks, 'id'))->update(['acked_at' => now()]);
+            PracticalUp::whereIn('id', array_column($answers, 'id'))->update(['answer_sent_at' => now()]);
+            if ($rows->isNotEmpty()) {
+                $satellite->update(['practical_cursor' => $rows->last()->seq]);
+                $sent += count($items);
+            }
+            $relay->collect($satellite, $up);
         }
         $satellite->update(['last_push_at' => now(), 'last_ok_at' => now(), 'last_error' => null]);
 
         return ['sent' => $sent, 'error' => null];
     }
 
-    private function sendPractical(Satellite $satellite, array $items): ?string
+    /** @return array{0: ?string, 1: array} the error, or null and what was handed up */
+    private function sendPractical(Satellite $satellite, array $items, array $acks, array $answers): array
     {
-        $body = json_encode(['format_version' => '1', 'items' => $items], JSON_UNESCAPED_SLASHES);
+        $strip = fn (array $rows) => array_map(fn ($r) => array_diff_key($r, ['id' => 1]), $rows);
+        $body = json_encode(['format_version' => '1', 'items' => $items, 'acks' => $strip($acks), 'answers' => $strip($answers)], JSON_UNESCAPED_SLASHES);
         try {
             $response = Http::withHeaders(Signature::headers($satellite->key_id, $satellite->secretValue(), 'POST', self::PATH, $body) + ['Accept' => 'application/json'])
                 ->withBody($body, 'application/json')->timeout(60)
                 ->post(rtrim($satellite->url, '/').self::PATH);
         } catch (\Throwable $e) {
-            return 'Could not reach the instructor DMZ: '.$e->getMessage();
+            return ['Could not reach the instructor DMZ: '.$e->getMessage(), []];
         }
 
-        return $response->successful() ? null : "The instructor DMZ answered {$response->status()}: ".mb_substr($response->body(), 0, 500);
+        return $response->successful() ? [null, (array) $response->json('up', [])] : ["The instructor DMZ answered {$response->status()}: ".mb_substr($response->body(), 0, 500), []];
     }
 
     private function failed(Satellite $satellite, int $sent, string $error): array

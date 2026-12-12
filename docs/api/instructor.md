@@ -4,8 +4,9 @@
 Built (12 Dec, nexusdmz, not deployed): sections 2–4.7: client keys,
 instructor accounts and sign-in (stage 1), enrollments from the Sun
 (stage 2), lookup, claims, sessions, the package, results, files and status
-(stage 3), dispatch (4.8, stage 4). Not yet: carrying results and class
-notices up to the Sun and NexusLMS (`at_sun`, `recorded`, stage 6).** Decisions behind it: NexusLMS `intent/36` (practical lessons and
+(stage 3), dispatch (4.8, stage 4), results and class notices up to the
+Sun and NexusLMS with its answer back (`at_sun`, `recorded`, stage 6). The
+NexusLMS side (recording results in the course) is not built yet.** Decisions behind it: NexusLMS `intent/36` (practical lessons and
 the instructor DMZ) and `intent/32` round 9 (moving files), with Hal's
 `AEA-SPEC-INST-001 v2.1` decisions Q1–Q13. Anything marked *proposed* is
 ours to settle with you before it is built.

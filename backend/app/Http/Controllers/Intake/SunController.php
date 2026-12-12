@@ -6,14 +6,26 @@ use App\Models\Setting;
 use App\Services\Enroll\EnrollmentIntake;
 use App\Services\Field\PracticalIntake;
 use App\Services\Field\PracticalRules;
+use App\Services\Field\Results;
+use App\Services\Field\Upward;
 use App\Services\Relay\Handup;
 use App\Services\Relay\SatelliteIntake;
 use App\Support\DmzKind;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 /** POST /v1/sun/batch: a satellite receives what its Sun pushes (App\Services\Relay). */
 class SunController
 {
+    /** Instructor DMZ stage 6: the Sun fetches a file it was given notice of (intent/32 decision 122). */
+    public function file(Upward $up, string $fileId)
+    {
+        $f = $up->file($fileId);
+        abort_unless($f && Storage::disk(Results::DISK)->exists($f->path), 404);
+
+        return response(Storage::disk(Results::DISK)->get($f->path), 200, ['Content-Type' => $f->content_type, 'X-Content-SHA256' => $f->sha256]);
+    }
+
     public function batch(Request $request, SatelliteIntake $intake, Handup $handup)
     {
         // The instructor DMZ receives practical enrollments only (intent/36 stage 2).
@@ -27,10 +39,29 @@ class SunController
                 'items.*.school.name' => ['required', 'string', 'max:255'],
                 'items.*.lms_updated_at' => ['nullable', 'date'],
                 'items.*.preferences' => ['nullable', 'array'],
+                // Stage 6: the Sun's acknowledgements and NexusLMS's answers ride down on the push.
+                'acks' => ['array', 'max:500'],
+                'acks.*.uid' => ['required', 'string', 'max:40'],
+                'acks.*.files' => ['array'],
+                'acks.*.files.*' => ['string', 'max:40'],
+                'answers' => ['array', 'max:500'],
+                'answers.*.result_id' => ['required', 'uuid'],
+                'answers.*.status' => ['required', 'in:recorded,awaiting_approval,refused'],
+                'answers.*.outcome' => ['nullable', 'in:passed,retest_needed,held'],
+                'answers.*.recorded_at' => ['nullable', 'date'],
+                'answers.*.certificate_issued' => ['boolean'],
+                'answers.*.reason' => ['nullable', 'string', 'max:500'],
             ] + PracticalRules::enrollment('items.*.')
-              + collect(PracticalRules::preferences('items.*.preferences.'))->except('items.*.preferences.lms_enrollment_id')->all());
+              // An enrollment whose student hasn't chosen yet comes with no preferences (found in the stage 6 test).
+              + collect(PracticalRules::preferences('items.*.preferences.'))->except('items.*.preferences.lms_enrollment_id')
+                  ->map(fn ($rules) => array_map(fn ($r) => $r === 'required' ? 'required_with:items.*.preferences' : $r, $rules))->all());
+            $up = app(Upward::class);
+            $out = app(PracticalIntake::class)->apply($data['items']);
+            $out['acked'] = $up->acks($data['acks'] ?? []);
+            $out['answered'] = $up->answers($data['answers'] ?? []);
 
-            return response()->json(['format_version' => '1'] + app(PracticalIntake::class)->apply($data['items']));
+            // The answer hands up results and class notices (the instructor DMZ never calls the Sun).
+            return response()->json(['format_version' => '1'] + $out + ['up' => $up->handup()]);
         }
         $data = $request->validate([
             'format_version' => ['required', 'in:1'],

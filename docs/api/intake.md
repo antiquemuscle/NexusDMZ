@@ -253,3 +253,59 @@ The student's (or staff's) "When and where" choice, sent on every change.
 
 Answer, per record: `stored`, `unchanged`, or `unknown_enrollment` (send the
 enrollment first).
+
+### Results and class notices back to NexusLMS (stage 6, 2026-12-12)
+
+The instructor DMZ never calls the Sun, and the Sun never calls NexusLMS
+(intent/32 decision 52). Results ride up on the answers to the Sun's pushes
+to the instructor DMZ; the Sun fetches each file by request (decision 122)
+and keeps it (decision 121). NexusLMS **collects** from the Sun:
+
+`GET /v1/practical/inbox`: up to 100 items waiting for this school, oldest
+first, each offered until it is answered.
+
+```json
+{ "format_version": "1", "items": [
+  { "uid": "up_01…", "kind": "result", "lms_enrollment_id": 501,
+    "payload": { "lms_enrollment_id": 501, "result_id": "7d0f6a2e-…", "kind": "attempt",
+      "corrects": null, "reason": null, "lesson_id": 9001, "version": 3, "attempt": 1,
+      "assessed_at": "2026-12-19T15:10:00Z", "values": { "b27_score": 212 },
+      "grade": "pass", "safety_dismissal": false, "items_missing": [], "mismatches": [],
+      "instructor": { "name": "Sam Instructor", "licence": "F123" },
+      "files": [ { "file_id": "fil_01…", "document_type": "release_rel_001", "filename": "r.pdf",
+                   "content_type": "application/pdf", "size": 48211, "sha256": "…",
+                   "download": "/v1/practical/files/fil_01…" } ] } },
+  { "uid": "up_02…", "kind": "class_set", "lms_enrollment_id": 502,
+    "payload": { "lms_enrollment_id": 502, "session_date": "2026-12-19", "location": "DFW Local" } },
+  { "uid": "up_03…", "kind": "class_cancelled", "lms_enrollment_id": 503,
+    "payload": { "lms_enrollment_id": 503, "session_date": "2026-12-19" } } ] }
+```
+
+- `result`: fill the practical step's fields, load the files into the
+  student's documents, and accept the kiosk's grade once complete
+  (intent/36 decisions 17-19, 23). A `correction` replaces the values of
+  the result it `corrects`.
+- `class_set`: lock the student's "When and where" panel on that date and
+  place. `class_cancelled`: open it again (decision 28).
+- An item is offered only once all its files are at the Sun.
+
+`GET /v1/practical/files/{file_id}`: the file's bytes (check the size and
+SHA-256). Only files of this school's items.
+
+`POST /v1/practical/inbox/answers`:
+
+```json
+{ "format_version": "1", "answers": [
+  { "uid": "up_01…", "status": "recorded", "outcome": "passed",
+    "recorded_at": "2026-12-19T17:02:11Z", "certificate_issued": true },
+  { "uid": "up_02…", "status": "received" } ] }
+```
+
+- `status`: `received` (taken; a class notice, or a result not decided
+  yet), `recorded` (needs `outcome`: `passed`, `retest_needed` or `held`),
+  `awaiting_approval` (a correction after a certificate), `refused` (needs
+  `reason`).
+- A result can be answered again later (`received`, then `recorded`).
+- Answers on results go back down to the instructor DMZ on the Sun's next
+  push, where the instructor and the kiosk see them (instructor API 4.7).
+- Answer: `accepted` and the `unknown` uids.
