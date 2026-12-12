@@ -378,6 +378,14 @@ A list of enrollments, each shaped as in 8.6 but without `history`.
 `retail: true` when it has none (a course the student paid for). The EAN
 is its company's consent to see the course.
 
+**`company_code` and `mapped_company_id` (round 8, 2026-12-11):** the
+EAN's first 3 letters, upper-cased (`null` without an EAN or when it does
+not start with 3 letters), and the company the code stands for at the Sun
+(`null` until it is mapped). A company sees the enrollments whose code is
+mapped to it as its own, those that arrived before the mapping included.
+Filters: `?company_code=LNS`, and `?company=LONESTAR` (its own enrollments
+and those of every code mapped to it).
+
 **`shared` (2026-12-10, NexusLMS intent/34 stage 5):** the student's
 consent on this course. `null`: their school does not ask, and the earlier
 rules apply (a RETAIL course shows to a company the student gave
@@ -658,6 +666,32 @@ records that carry no company, as the student's own permission does
 | `GET /v1/console/company-links` | List (`kind`, `company`, `status`). |
 | `POST /v1/console/company-links?as=` | Link. |
 | `POST /v1/console/company-links/{link_id}/remove?as=` | `{"reason": "…"}` (required). |
+
+## Company codes (round 8, 2026-12-11)
+
+The first 3 letters of an EAN are its company code (on onboarding orders
+the `order_id` is the EAN, so `LNS-…` carries `LNS`). The Sun keeps which
+`company_id` each code stands for; more than one code may stand for one
+company. Mapping a code makes that company see every enrollment carrying
+it, earlier ones included; removing it takes that away. The link is kept
+at the Sun only (a satellite answers `409 sun_only`) and nothing is sent to
+NexusLMS. Writing needs the same permission as company links: a console
+allowed to link companies and a named user with `"links": true`. A request
+limited to some companies sees and sets only their codes.
+
+| Call | Purpose |
+|---|---|
+| `GET /v1/console/company-codes` | List (`company`): `code`, `company_id`, `note`, `set_by`, `console`, `enrollments`, `updated_at`. |
+| `POST /v1/console/company-codes?as=` | Map a code: `201` when set or changed, `200` when already so. |
+| `POST /v1/console/company-codes/{code}/remove?as=` | `{"reason": "…"}` (required). |
+
+```json
+{ "format_version": "1", "code": "LNS", "company_id": "LONESTAR", "note": "Project Lone Star" }
+```
+
+A code is 3 letters (`lns` is read as `LNS`); `RETAIL` is not a company.
+Every change is in the audit log (`company_code_set`,
+`company_code_removed`).
 
 ```json
 { "format_version": "1", "kind": "group", "school_id": "01kx…", "lms_group_id": 11, "company_id": "GWFS", "note": "Per MSA" }

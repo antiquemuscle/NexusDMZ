@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AlertController;
 use App\Http\Controllers\Admin\AuditController;
+use App\Http\Controllers\Admin\CompanyCodeController;
 use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EnrollmentController;
@@ -52,6 +53,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('enrollments');
         Route::get('/reviews', [EnrollmentController::class, 'reviews'])->name('reviews');
         Route::get('/invitations', [EnrollmentController::class, 'invitations'])->name('invitations');
+        // Round 8: company codes, the first 3 letters of an EAN (intent/32 decisions 116-120).
+        Route::get('/companies', [CompanyCodeController::class, 'index'])->name('companies');
+        Route::post('/companies', [CompanyCodeController::class, 'store']);
+        Route::post('/companies/{code}/remove', [CompanyCodeController::class, 'remove'])->where('code', '[A-Za-z]{3}');
         Route::get('/alerts', [AlertController::class, 'index'])->name('alerts');
         Route::get('/alerts/{uid}', [AlertController::class, 'show'])->name('alerts.show');
         Route::post('/alerts/{uid}', [AlertController::class, 'answer']);

@@ -179,17 +179,27 @@ For the schools in the student's authorization (the EAN's courses):
 - `company_id`: from the catalog's `companies`. It puts the student in that
   company's group at the school. For a student with no company send
   `RETAIL` (no company group); a line without `company_id` is treated
-  as `RETAIL`. (`RETAIL` replaced `INDEPENDENT` on 2026-12-10; the old
-  spelling is still accepted and read as `RETAIL`.)
+  as `RETAIL`, **unless the line has an EAN** (round 8, below): then it is
+  kept with no company and its company code. (`RETAIL` replaced
+  `INDEPENDENT` on 2026-12-10; the old spelling is still accepted and read
+  as `RETAIL`.) **Onboarding orders need not send `company_id`:** the
+  EAN's company code designates the company.
 - `ean` (2026-12-10): the EAN the enrollment comes with, up to 32 letters,
   digits, `.`, `_` or `-`. Send it on the order (every line's) or on a line
   (that line's own). **Left out, on an order whose `source` is
-  `onboarding`, a line with a sponsoring `company_id` takes the order's
-  `order_id` as its EAN** (the EAN is the `order_id` on onboarding orders).
-  A RETAIL line never does, and neither does an order from any other
-  source (a walk-in's order number is not an EAN: send `ean` if it has one). It is stored with the
-  student's enrollment in
-  NexusLMS and at the DMZ. **No EAN means the course is RETAIL**: a course
+  `onboarding`, every line takes the order's `order_id` as its EAN**
+  (round 8, 2026-12-11: the EAN is the `order_id` on onboarding orders,
+  whatever the line's company; the onboarding tools answer for their
+  order IDs). An order from any other source never does (a walk-in's or
+  the store's order number is not an EAN: send `ean` if it has one). It is
+  stored with the student's enrollment in NexusLMS and at the DMZ.
+- **Company code (round 8, 2026-12-11):** the first 3 characters of the
+  EAN, when they are letters, upper-cased (`LNS-20261211-UN8Q` carries
+  `LNS`). The code designates the company: the Sun keeps which
+  `company_id` each code stands for, set by the DMZ administrator or an
+  allowed console (`docs/api/console.md`, Company codes), and that company
+  sees every enrollment carrying the code. Nothing about the code is sent
+  to NexusLMS: no company group is joined or created for it. **No EAN means the course is RETAIL**: a course
   the student pays for themselves. An EAN is the sponsoring company's
   consent to see that course; other companies see a course only with the
   student's consent (NexusLMS intent/34).

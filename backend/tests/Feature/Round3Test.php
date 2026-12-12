@@ -89,26 +89,40 @@ class Round3Test extends IntakeTestCase
         $receipt = $this->enroll('POST', '/v1/enroll/orders', $body)->assertStatus(202)->json('receipt');
         $lines = EnrollmentRequest::where('receipt', $receipt)->first()->lines;
         $this->assertSame(['EANTEST0001', 'EANTEST0002'], array_column($lines, 'ean'));
-        $this->assertSame(['ACME', 'RETAIL'], array_column($lines, 'company_id'));
+        // Round 8 (decision 117): a line with an EAN and no company is not RETAIL; its code is the EAN's first 3 letters.
+        $this->assertSame(['ACME', null], array_column($lines, 'company_id'));
+        $this->assertSame(['EAN', 'EAN'], array_column($lines, 'company_code'));
         $this->enroll('POST', '/v1/enroll/orders', $this->order('kean2', [$this->line()]) + ['ean' => 'not an ean!'])->assertStatus(422);
     }
 
-    public function test_a_sponsored_line_without_an_ean_takes_the_order_id(): void
+    public function test_every_onboarding_line_takes_the_order_id_as_its_ean(): void
     {
-        // User 2026-12-10: onboarding sends the EAN as order_id; a RETAIL line never takes it.
-        $body = $this->order('kord', [$this->line(), $this->line(['course_id' => 4, 'company_id' => null])]);
-        $body['order_id'] = 'TST-2026-AB12-CD34';
+        // Round 8 (intent/32 decisions 115-117, user 2026-12-11): on onboarding orders the order_id is the
+        // EAN whatever the line's company; a line naming no company (or RETAIL) keeps none, with its code.
+        $body = $this->order('kord', [$this->line(), $this->line(['course_id' => 4, 'company_id' => null]), $this->line(['course_id' => 4, 'company_id' => 'RETAIL'])]);
+        $body['order_id'] = 'tst-2026-AB12-CD34';
         $receipt = $this->enroll('POST', '/v1/enroll/orders', $body)->assertStatus(202)->json('receipt');
         $lines = EnrollmentRequest::where('receipt', $receipt)->first()->lines;
-        $this->assertSame('TST-2026-AB12-CD34', $lines[0]['ean']);
-        $this->assertNull($lines[1]['ean'] ?? null);
+        $this->assertSame(['tst-2026-AB12-CD34', 'tst-2026-AB12-CD34', 'tst-2026-AB12-CD34'], array_column($lines, 'ean'));
+        $this->assertSame(['ACME', null, null], array_column($lines, 'company_id'));
+        $this->assertSame(['TST', 'TST', 'TST'], array_column($lines, 'company_code'));
+
+        // An order ID that does not start with 3 letters is still the EAN, with no code.
+        $digits = $this->order('kdig', [$this->line(['company_id' => null])]);
+        $digits['order_id'] = '12A-2026-0001';
+        $receipt = $this->enroll('POST', '/v1/enroll/orders', $digits)->assertStatus(202)->json('receipt');
+        $line = EnrollmentRequest::where('receipt', $receipt)->first()->lines[0];
+        $this->assertSame('12A-2026-0001', $line['ean']);
+        $this->assertNull($line['company_code']);
 
         // Only onboarding orders (user, 2026-12-11): a walk-in's order number is not an EAN.
         $walkIn = $this->order('kwalk', [$this->line()]);
         $walkIn['source'] = 'field';
         $walkIn['order_id'] = 'WALKIN-1001';
         $receipt = $this->enroll('POST', '/v1/enroll/orders', $walkIn)->assertStatus(202)->json('receipt');
-        $this->assertNull(EnrollmentRequest::where('receipt', $receipt)->first()->lines[0]['ean'] ?? null);
+        $line = EnrollmentRequest::where('receipt', $receipt)->first()->lines[0];
+        $this->assertNull($line['ean'] ?? null);
+        $this->assertNull($line['company_code']);
     }
 
     public function test_an_order_is_checked_line_by_line_and_is_idempotent(): void

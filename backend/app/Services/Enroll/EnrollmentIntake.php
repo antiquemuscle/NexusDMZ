@@ -3,6 +3,7 @@
 namespace App\Services\Enroll;
 
 use App\Models\Catalog;
+use App\Models\CompanyCode;
 use App\Models\EnrollmentRequest;
 use App\Models\Group;
 use App\Models\PlatformKey;
@@ -76,12 +77,12 @@ class EnrollmentIntake
                     }
                 }
             }
-            // A sponsored line with no EAN takes order_id, the EAN on onboarding orders (user, 2026-12-10).
-            // Onboarding orders only (user, 2026-12-11): a walk-in or other source's order number is not an EAN.
+            // On onboarding orders the order_id is the EAN, whatever the line's company (round 8, decision 115,
+            // user 2026-12-11; the onboarding tools answer for their order IDs). A walk-in's or the store's
+            // order number is never an EAN (user, 2026-12-11).
             if (! filled($item['ean'] ?? null) && ($body['source'] ?? null) === 'onboarding') {
                 $orderId = trim((string) $body['order_id']);
-                if (Catalogs::company($item['company_id'] ?? null) !== Catalogs::RETAIL
-                    && strlen($orderId) <= 32 && preg_match('/^[A-Za-z0-9._-]+$/', $orderId)) {
+                if (strlen($orderId) <= 32 && preg_match('/^[A-Za-z0-9._-]+$/', $orderId)) {
                     $item['ean'] = $orderId;
                 }
             }
@@ -137,7 +138,13 @@ class EnrollmentIntake
             }
         }
         $companyId = Catalogs::company($item['company_id'] ?? null);
-        $line = ['index' => $i, 'company_id' => $companyId, 'profile' => $plain, 'sensitive_keys' => array_keys($secret)]
+        // Round 8 (decisions 116-117): a line with an EAN carries its company code, and naming no company
+        // (or RETAIL) leaves it with none rather than RETAIL: the code designates the company at the Sun.
+        $code = CompanyCode::fromEan($item['ean'] ?? null);
+        if ($companyId === Catalogs::RETAIL && filled($item['ean'] ?? null) && ($item['type'] ?? null) !== 'group_seats') {
+            $companyId = null;
+        }
+        $line = ['index' => $i, 'company_id' => $companyId, 'company_code' => $code, 'profile' => $plain, 'sensitive_keys' => array_keys($secret)]
             + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id', 'ean']));
         $refuse = fn (string $code, string $message, array $extra = []) => [$line, [], ['code' => $code, 'message' => $message] + $extra];
 

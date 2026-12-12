@@ -153,7 +153,11 @@ class ReadController extends ConsoleController
             return $access;
         }
         [$after, $limit] = $this->page($request);
-        $q = $this->enrollmentQuery($access)->where('enrollments.id', '>', $after)->orderBy('enrollments.id')->limit($limit + 1);
+        $q = $this->enrollmentQuery($access)->where('enrollments.id', '>', $after)->orderBy('enrollments.id')->limit($limit + 1)
+            // Round 8 (intent/32 decision 120): by company code, or by company (its own and its mapped codes).
+            ->when($request->query('company_code'), fn ($q, $code) => $q->where('enrollments.company_code', strtoupper(trim((string) $code))))
+            ->when($request->query('company'), fn ($q, $company) => $q->where(fn ($w) => $w->where('enrollments.company_id', $company)
+                ->orWhereIn('enrollments.company_code', fn ($s) => $s->select('code')->from('company_codes')->where('company_id', $company))));
 
         return $this->list($q->get(), $limit, fn ($e) => self::enrollment($e));
     }
@@ -171,7 +175,7 @@ class ReadController extends ConsoleController
             ->leftJoin('enrollments', fn ($j) => $j->on('enrollments.school_id', '=', 'answers.school_id')->on('enrollments.lms_enrollment_id', '=', 'answers.lms_enrollment_id'))
             ->where('answers.id', '>', $after)->orderBy('answers.id')->limit($limit + 1)
             ->select('answers.*', 'schools.uid as school_uid', 'people.dmz_id', 'enrollments.company_id');
-        $access->records($q, 'answers.school_id', 'enrollments.company_id', 'answers.person_id', 'enrollments.shared');
+        $access->records($q, 'answers.school_id', 'enrollments.company_id', 'answers.person_id', 'enrollments.shared', 'enrollments.company_code');
 
         return $this->list($q->get(), $limit, fn ($a) => [
             'id' => (int) $a->id,
@@ -223,7 +227,7 @@ class ReadController extends ConsoleController
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
             ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
 
-        return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared');
+        return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared', 'enrollments.company_code');
     }
 
     private static function enrollment(object $e): array
@@ -234,6 +238,8 @@ class ReadController extends ConsoleController
             'lms_enrollment_id' => (int) $e->lms_enrollment_id,
             'dmz_student_id' => $e->dmz_id,
             'company_id' => $e->company_id,
+            'company_code' => $e->company_code ?? null, // the EAN's first 3 letters (round 8)
+            'mapped_company_id' => isset($e->company_code) ? self::codeCompany($e->company_code) : null,
             'ean' => $e->ean ?? null, // null = RETAIL (user, 2026-12-10)
             'retail' => ($e->ean ?? null) === null,
             // NexusLMS intent/34 stage 5: the student's consent (null = their school does not ask).
@@ -245,6 +251,12 @@ class ReadController extends ConsoleController
             'expires_at' => self::time($e->expires_at),
             'status_at' => self::time($e->status_at),
         ];
+    }
+
+    /** The company a code is mapped to at the Sun (round 8), remembered for the request. */
+    private static function codeCompany(string $code): ?string
+    {
+        return once(fn () => DB::table('company_codes')->pluck('company_id', 'code')->all())[$code] ?? null;
     }
 
     public static function rule(AccessRule $rule): array

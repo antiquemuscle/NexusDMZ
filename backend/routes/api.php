@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Console\AccessController;
+use App\Http\Controllers\Console\CompanyCodeController;
 use App\Http\Controllers\Console\CompanyLinkController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\InvitationController;
@@ -88,6 +89,10 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
     Route::get('/company-links', [CompanyLinkController::class, 'index']);
     Route::post('/company-links', [CompanyLinkController::class, 'store']);
     Route::post('/company-links/{uid}/remove', [CompanyLinkController::class, 'remove'])->where('uid', 'lnk_[0-9a-z]{26}');
+    // Round 8: company codes, the first 3 letters of an EAN (intent/32 decisions 116-120), at the Sun.
+    Route::get('/company-codes', [CompanyCodeController::class, 'index']);
+    Route::post('/company-codes', [CompanyCodeController::class, 'store']);
+    Route::post('/company-codes/{code}/remove', [CompanyCodeController::class, 'remove'])->where('code', '[A-Za-z]{3}');
 });
 
 /*

@@ -16,6 +16,16 @@ class Enrollment extends Model
         return ['enrolled_at' => 'datetime', 'expires_at' => 'datetime', 'status_at' => 'datetime', 'shared' => 'boolean', 'shared_at' => 'datetime'];
     }
 
+    protected static function booted(): void
+    {
+        // Round 8 (intent/32 decision 116): the EAN's first 3 letters are the company code.
+        static::saving(function (Enrollment $e) {
+            if ($e->isDirty('ean') || $e->company_code === null) {
+                $e->company_code = CompanyCode::fromEan($e->ean) ?? $e->company_code;
+            }
+        });
+    }
+
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);

@@ -27,6 +27,7 @@ class Level extends Model
         'sun.overview' => ['Overview and oversight', false],
         'sun.reports' => ['Reports and exports', false],
         'sun.enrollments' => ['Enrollments, invitations and groups, reports to review', false],
+        'sun.companies' => ['Company codes (Change = map a code to a company)', true],
         'sun.schools' => ['Schools and school keys', true],
         'sun.consoles' => ['Consoles, console keys and scopes', true],
         'sun.satellites' => ['Sun and satellites (heartbeat)', true],
