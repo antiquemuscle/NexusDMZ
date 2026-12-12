@@ -35,6 +35,8 @@ class Level extends Model
         'sun.students' => ['Students (Change = purge)', true],
         'sun.audit' => ['Audit log', false],
         'sun.levels' => ['Levels and admins (this dashboard)', true],
+        'field.instructors' => ['Instructor DMZ: field instructors', true],
+        'field.clients' => ['Instructor DMZ: client keys for field apps', true],
     ];
 
     /** What a console user at the level may do through the console API. */

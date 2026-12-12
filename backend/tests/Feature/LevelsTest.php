@@ -23,9 +23,10 @@ class LevelsTest extends IntakeTestCase
         return User::create(['name' => $level, 'email' => $email, 'password' => bcrypt('a long test password'), 'level' => $level]);
     }
 
-    public function test_seven_tiers_in_order_with_exec_and_ops_split(): void
+    public function test_eight_tiers_in_order_with_exec_and_ops_split(): void
     {
-        $this->assertSame(['C-L1', 'C-L2', 'C-L3', 'C-L4', 'AUX-INST', 'OPS', 'EXEC'], Level::orderBy('rank')->pluck('code')->all());
+        // The eighth, Field Instructor, came with the instructor DMZ (intent/36, 2026-12-12).
+        $this->assertSame(['C-L1', 'C-L2', 'C-L3', 'C-L4', 'AUX-INST', 'FIELD', 'OPS', 'EXEC'], Level::orderBy('rank')->pluck('code')->all());
         $this->assertSame('change', Level::byCode('EXEC')->mode('sun.levels'));
         $this->assertSame('none', Level::byCode('OPS')->mode('sun.levels'));
         $this->assertSame('change', Level::byCode('OPS')->mode('sun.students'), 'purge became Change on Students');

@@ -1,7 +1,9 @@
 # NexusDMZ instructor API: guide for the field kiosk
 
-**Format 1. Draft written 12 December 2026 for review by Hal and Luis; not
-built.** Decisions behind it: NexusLMS `intent/36` (practical lessons and
+**Format 1. Draft written 12 December 2026 for review by Hal and Luis.
+Built so far (stage 1, 12 Dec, local only): client keys, instructor
+accounts, sign-in with an authenticator code, `POST`/`DELETE /session` and
+`GET /me` (section 4.1). The rest is not built.** Decisions behind it: NexusLMS `intent/36` (practical lessons and
 the instructor DMZ) and `intent/32` round 9 (moving files), with Hal's
 `AEA-SPEC-INST-001 v2.1` decisions Q1–Q13. Anything marked *proposed* is
 ours to settle with you before it is built.

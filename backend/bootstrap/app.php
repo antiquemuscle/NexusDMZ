@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\AdminLevel;
+use App\Http\Middleware\DmzKindOnly;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,8 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->redirectGuestsTo('/admin/login');
-        $middleware->alias(['admin.level' => \App\Http\Middleware\AdminLevel::class]);
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('instructor', 'instructor/*') ? '/instructor/login' : '/admin/login');
+        $middleware->alias(['admin.level' => AdminLevel::class, 'dmz.kind' => DmzKindOnly::class]);
         // Behind the server's HTTPS front and the stack's nginx (deploy/): their
         // X-Forwarded-* headers give the real scheme and client address. Only
         // private addresses are proxies, so a client can't fake its own IP in

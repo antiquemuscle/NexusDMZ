@@ -9,6 +9,7 @@ use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Console\SeatController;
 use App\Http\Controllers\Enroll\EnrollController;
+use App\Http\Controllers\Field\SessionController;
 use App\Http\Controllers\Intake\BankController;
 use App\Http\Controllers\Intake\CompanyController;
 use App\Http\Controllers\Intake\EventController;
@@ -16,6 +17,8 @@ use App\Http\Controllers\Intake\InboxController;
 use App\Http\Controllers\Intake\StudentController;
 use App\Http\Controllers\Intake\SunController;
 use App\Http\Middleware\VerifyConsoleSignature;
+use App\Http\Middleware\VerifyFieldClient;
+use App\Http\Middleware\VerifyFieldSession;
 use App\Http\Middleware\VerifyPlatformKey;
 use App\Http\Middleware\VerifySchoolSignature;
 use App\Http\Middleware\VerifySunSignature;
@@ -25,7 +28,7 @@ use Illuminate\Support\Facades\Route;
  * Intake: NexusLMS schools only, every request signed (docs/api/intake.md).
  * Consoles use the read API below (docs/api/console.md).
  */
-Route::middleware(VerifySchoolSignature::class)->group(function () {
+Route::middleware(['dmz.kind:cluster', VerifySchoolSignature::class])->group(function () {
     Route::get('/ping', fn () => response()->json(['ok' => true, 'school' => request()->attributes->get('dmz_school')->uid]));
     Route::post('/students/register', [StudentController::class, 'register']);
     Route::post('/events', [EventController::class, 'store']);
@@ -42,7 +45,7 @@ Route::middleware(VerifySchoolSignature::class)->group(function () {
  * The enrollment API on a satellite (round 3 stage 2): platforms sign in
  * with a Bearer platform key (docs/api/enrollments.md, format 1).
  */
-Route::prefix('enroll')->middleware([VerifyPlatformKey::class, 'throttle:enroll'])->group(function () {
+Route::prefix('enroll')->middleware(['dmz.kind:cluster', VerifyPlatformKey::class, 'throttle:enroll'])->group(function () {
     Route::get('/ping', [EnrollController::class, 'ping']);
     Route::get('/catalog', [EnrollController::class, 'catalog']);
     Route::post('/orders', [EnrollController::class, 'store']);
@@ -56,7 +59,7 @@ Route::prefix('enroll')->middleware([VerifyPlatformKey::class, 'throttle:enroll'
  * they need; the DMZ never calls out (intent/32 decision 28). Every request
  * signed with a console key (docs/api/console.md).
  */
-Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:console'])->group(function () {
+Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature::class, 'throttle:console'])->group(function () {
     Route::get('/ping', [ReadController::class, 'ping']);
     Route::get('/feed', [FeedController::class, 'index']);
     Route::get('/schools', [ReadController::class, 'schools']);
@@ -102,4 +105,16 @@ Route::prefix('console')->middleware([VerifyConsoleSignature::class, 'throttle:c
 Route::prefix('sun')->middleware(VerifySunSignature::class)->group(function () {
     Route::get('/ping', fn () => response()->json(['ok' => true, 'role' => 'satellite']));
     Route::post('/batch', [SunController::class, 'batch']);
+});
+
+/*
+ * The instructor DMZ's field API (docs/api/instructor.md, format 1): a
+ * client key for the app, then the instructor's session. Stage 1: sign-in.
+ */
+Route::prefix('field')->middleware(['dmz.kind:instructor', VerifyFieldClient::class, 'throttle:field'])->group(function () {
+    Route::post('/session', [SessionController::class, 'store'])->middleware('throttle:field-signin');
+    Route::middleware(VerifyFieldSession::class)->group(function () {
+        Route::delete('/session', [SessionController::class, 'destroy']);
+        Route::get('/me', [SessionController::class, 'me']);
+    });
 });

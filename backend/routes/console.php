@@ -9,7 +9,10 @@ use App\Models\ConsoleScope;
 use App\Models\EnrollmentRequest;
 use App\Models\Event;
 use App\Models\FeedItem;
+use App\Models\FieldClientKey;
+use App\Models\FieldSession;
 use App\Models\Group;
+use App\Models\Instructor;
 use App\Models\Level;
 use App\Models\Person;
 use App\Models\Platform;
@@ -27,6 +30,7 @@ use App\Services\Keys;
 use App\Services\Purge;
 use App\Services\Relay\Heartbeat;
 use App\Services\Relay\SunPush;
+use App\Support\DmzKind;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
@@ -476,3 +480,99 @@ Artisan::command('dmz:console:invites {console : name or id} {--off}', function 
         ? "{$c->name} may write invitations, for its users whose access rule allows them (the console sets that)."
         : "{$c->name} may no longer write invitations.");
 })->purpose('Let a console write invitations (round 5, decision 83)');
+
+/*
+ * The instructor DMZ (intent/36, stage 1): field instructors and client keys.
+ * Its admin pages do the same (Instructors, Clients).
+ */
+Artisan::command('dmz:instructor:add {email} {name} {--licence= : TX DPS instructor licence number} {--external : a subcontractor (default: AeA internal)}', function (string $email, string $name) {
+    if (! DmzKind::isInstructor()) {
+        $this->error('This is not the instructor DMZ (DMZ_KIND=instructor).');
+
+        return 1;
+    }
+    $email = strtolower(trim($email));
+    if (! filter_var($email, FILTER_VALIDATE_EMAIL) || Instructor::where('email', $email)->exists()) {
+        $this->error('Not an email address, or an instructor already has it.');
+
+        return 1;
+    }
+    $i = Instructor::create(['email' => $email, 'name' => $name, 'licence_no' => $this->option('licence'), 'type' => $this->option('external') ? 'external' : 'internal']);
+    $link = $i->issueSetupLink();
+    AuditEntry::record('instructor_added', "instructor {$i->uid}", ['type' => $i->type, 'licence_no' => $i->licence_no]);
+    $this->line("{$i->uid} added. One-use setup link (7 days), pass it on privately:");
+    $this->line($link);
+})->purpose('Instructor DMZ: add a field instructor and print their one-use setup link');
+
+Artisan::command('dmz:instructor:link {email}', function (string $email) {
+    $i = Instructor::where('email', strtolower(trim($email)))->first();
+    if (! $i) {
+        $this->error('No instructor has that email.');
+
+        return 1;
+    }
+    $link = $i->issueSetupLink();
+    AuditEntry::record('instructor_setup_link', "instructor {$i->uid}", ['note' => 'password and authenticator reset']);
+    $this->line($link);
+})->purpose('Instructor DMZ: a new setup link (resets the password and authenticator, signs them out)');
+
+Artisan::command('dmz:instructor:status {email} {status : active or suspended}', function (string $email, string $status) {
+    $i = Instructor::where('email', strtolower(trim($email)))->first();
+    if (! $i || ! in_array($status, ['active', 'suspended'], true)) {
+        $this->error('No instructor has that email, or the status is not active or suspended.');
+
+        return 1;
+    }
+    $i->forceFill(['status' => $status])->save();
+    if ($status === 'suspended') {
+        $i->sessions()->whereNull('ended_at')->update(['ended_at' => now()]);
+    }
+    AuditEntry::record($status === 'active' ? 'instructor_restore' : 'instructor_suspend', "instructor {$i->uid}");
+    $this->info("{$i->name} is {$status}.");
+})->purpose('Instructor DMZ: suspend or restore an instructor');
+
+Artisan::command('dmz:instructor:unlock {email}', function (string $email) {
+    $i = Instructor::where('email', strtolower(trim($email)))->first();
+    if (! $i) {
+        $this->error('No instructor has that email.');
+
+        return 1;
+    }
+    $i->forceFill(['failed_attempts' => 0, 'locked_until' => null])->save();
+    AuditEntry::record('instructor_unlock', "instructor {$i->uid}");
+    $this->info("{$i->name} is unlocked.");
+})->purpose('Instructor DMZ: unlock an instructor after too many wrong sign-ins');
+
+Artisan::command('dmz:instructor:list', function () {
+    $this->table(['ID', 'Name', 'Email', 'Licence', 'Type', 'Status', 'Set up', 'Last sign-in'], Instructor::orderBy('name')->get()->map(fn ($i) => [
+        $i->uid, $i->name, $i->email, $i->licence_no, $i->type, $i->status.($i->isLocked() ? ' (locked)' : ''), $i->hasAuthenticator() ? 'yes' : 'no', $i->last_signed_in_at?->toDateTimeString() ?? 'never',
+    ]));
+})->purpose('Instructor DMZ: list field instructors');
+
+Artisan::command('dmz:field:key {kind : aea_kiosk, web_portal or phone} {--label=}', function (string $kind) {
+    if (! array_key_exists($kind, FieldClientKey::KINDS)) {
+        $this->error('Kind is one of: '.implode(', ', array_keys(FieldClientKey::KINDS)));
+
+        return 1;
+    }
+    [$key, $token] = FieldClientKey::issue($kind, $this->option('label'));
+    AuditEntry::record('field_client_key_issued', "client key {$key->prefix}", ['kind' => $kind, 'label' => $key->label]);
+    $this->line($token);
+})->purpose('Instructor DMZ: issue a client key for a field app (printed once)');
+
+Artisan::command('dmz:field:revoke {prefix}', function (string $prefix) {
+    $key = FieldClientKey::where('prefix', $prefix)->first();
+    if (! $key) {
+        $this->error('No client key has that prefix.');
+
+        return 1;
+    }
+    $key->forceFill(['revoked_at' => now()])->save();
+    FieldSession::where('field_client_key_id', $key->id)->whereNull('ended_at')->update(['ended_at' => now()]);
+    AuditEntry::record('field_client_key_revoked', "client key {$key->prefix}", ['kind' => $key->kind]);
+    $this->info("{$prefix} revoked.");
+})->purpose('Instructor DMZ: revoke a field app client key');
+
+Artisan::command('dmz:field:keys', function () {
+    $this->table(['Prefix', 'Kind', 'Label', 'Last used', 'Revoked'], FieldClientKey::latest()->get()->map(fn ($k) => [$k->prefix, $k->kind, $k->label, $k->last_used_at?->toDateTimeString() ?? 'never', $k->revoked_at?->toDateTimeString() ?? '']));
+})->purpose('Instructor DMZ: list field app client keys');

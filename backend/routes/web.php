@@ -6,6 +6,8 @@ use App\Http\Controllers\Admin\CompanyCodeController;
 use App\Http\Controllers\Admin\ConsoleController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EnrollmentController;
+use App\Http\Controllers\Admin\FieldClientController;
+use App\Http\Controllers\Admin\InstructorController;
 use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\OversightController;
@@ -14,9 +16,25 @@ use App\Http\Controllers\Admin\PeopleController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\SatelliteController;
 use App\Http\Controllers\Admin\SchoolController;
+use App\Http\Controllers\Instructor\PortalController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin');
+
+/*
+ * The instructor DMZ's pages for field instructors (intent/36, stage 1).
+ * Only on the instructor DMZ (DMZ_KIND=instructor).
+ */
+Route::prefix('instructor')->middleware('dmz.kind:instructor')->group(function () {
+    Route::get('/login', [PortalController::class, 'showLogin'])->name('instructor.login');
+    Route::post('/login', [PortalController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/logout', [PortalController::class, 'logout']);
+    Route::get('/setup/{token}', [PortalController::class, 'showSetup']);
+    Route::post('/setup/{token}', [PortalController::class, 'setPassword'])->middleware('throttle:10,1');
+    Route::get('/setup/{token}/authenticator', [PortalController::class, 'showAuthenticator']);
+    Route::post('/setup/{token}/authenticator', [PortalController::class, 'confirmAuthenticator'])->middleware('throttle:10,1');
+    Route::get('/', [PortalController::class, 'home'])->middleware('auth:instructor')->name('instructor.home');
+});
 
 // The DMZ admin pages (intent/32 part 4, first slice): server-rendered.
 Route::prefix('admin')->name('admin.')->group(function () {
@@ -67,6 +85,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/levels', [LevelController::class, 'index'])->name('levels');
         Route::post('/levels', [LevelController::class, 'save']);
         Route::post('/levels/add', [LevelController::class, 'store']);
+        // Instructor DMZ only (AdminLevel turns these away elsewhere).
+        Route::get('/instructors', [InstructorController::class, 'index'])->name('instructors');
+        Route::post('/instructors', [InstructorController::class, 'store']);
+        Route::post('/instructors/{instructor}', [InstructorController::class, 'update'])->name('instructors.update');
+        Route::get('/clients', [FieldClientController::class, 'index'])->name('clients');
+        Route::post('/clients', [FieldClientController::class, 'store']);
+        Route::post('/clients/{key}/revoke', [FieldClientController::class, 'revoke'])->name('clients.revoke');
         Route::get('/password', [PasswordController::class, 'showChange'])->name('password');
         Route::post('/password', [PasswordController::class, 'change'])->middleware('throttle:10,1')->name('password.change');
     });

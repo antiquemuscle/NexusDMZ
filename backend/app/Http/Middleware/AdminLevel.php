@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\DmzKind;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -23,7 +24,14 @@ class AdminLevel
         'companies' => ['companies', 'sun.companies'],
         'alerts' => ['alerts', 'sun.alerts'], 'people' => ['people', 'sun.students'],
         'audit' => ['audit', 'sun.audit'], 'levels' => ['levels', 'sun.levels'],
+        'instructors' => ['instructors', 'field.instructors'], 'clients' => ['clients', 'field.clients'],
     ];
+
+    /** Admin pages on the instructor DMZ (intent/36); the Sun's and satellites' other pages aren't there. */
+    public const INSTRUCTOR_DMZ_PAGES = ['instructors', 'clients', 'audit'];
+
+    /** Pages only the instructor DMZ has. */
+    public const FIELD_PAGES = ['instructors', 'clients'];
 
     /** Pages every signed-in admin may use. */
     private const OPEN = ['login', 'logout', 'password', 'set-password'];
@@ -45,6 +53,17 @@ class AdminLevel
 
     public function handle(Request $request, Closure $next): Response
     {
+        $first = (string) $request->segment(2);
+        if (! in_array($first, self::OPEN, true)) {
+            if (DmzKind::isInstructor()) {
+                if ($first === '') {
+                    return redirect('/admin/instructors');
+                }
+                abort_unless(in_array($first, self::INSTRUCTOR_DMZ_PAGES, true), 404);
+            } else {
+                abort_if(in_array($first, self::FIELD_PAGES, true), 404);
+            }
+        }
         $user = $request->user();
         if ($user && ($task = self::taskFor($request)) !== null) {
             // Opening a page needs See on its area; any change needs Change (user, 2026-12-10).

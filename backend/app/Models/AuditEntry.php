@@ -20,7 +20,7 @@ class AuditEntry extends Model
 
     public static function record(string $action, ?string $subject = null, array $details = [], ?string $actor = null): self
     {
-        $user = auth()->user();
+        $user = auth('web')->user(); // admins only: a signed-in field instructor is named by $actor
 
         return self::create([
             'user_id' => $user?->id,

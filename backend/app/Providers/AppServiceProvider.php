@@ -29,10 +29,14 @@ class AppServiceProvider extends ServiceProvider
         // $ro: the page's area is See only for this admin's level (change forms hidden).
         View::composer('admin.*', function ($view) {
             $task = AdminLevel::taskFor(request());
-            $view->with('ro', auth()->check() && $task !== null && ! auth()->user()->allows("{$task}.change"));
+            $admin = auth('web')->user(); // the instructor pages share the styles but not admin sign-in
+            $view->with('ro', $admin !== null && $task !== null && ! $admin->allows("{$task}.change"));
         });
         RateLimiter::for('console', fn (Request $request) => Limit::perMinute(600)->by('console:'.($request->attributes->get('dmz_console')?->id ?? $request->ip())));
         // Enrollment platforms (round 3): per key, generous for polling, a ceiling against runaway loops.
+        // Field apps (instructor DMZ): per client key; sign-in attempts are also limited per address.
+        RateLimiter::for('field', fn (Request $request) => Limit::perMinute(300)->by('field:'.($request->attributes->get('field_client_key')?->id ?? $request->ip())));
+        RateLimiter::for('field-signin', fn (Request $request) => Limit::perMinute(10)->by('field-signin:'.$request->ip()));
         RateLimiter::for('enroll', fn (Request $request) => Limit::perMinute(300)->by('enroll:'.($request->attributes->get('dmz_platform_key')?->id ?? $request->ip())));
     }
 }
