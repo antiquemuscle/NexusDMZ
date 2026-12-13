@@ -111,7 +111,8 @@ class Results
             }
             $ok = match ($item['kind']) {
                 'pass_fail' => in_array($v, ['pass', 'fail'], true),
-                'rating' => is_int($v) && $v >= ($item['min'] ?? 1) && $v <= ($item['max'] ?? 5),
+                // A rating is a whole 1..max; its `min` is the pass minimum (NexusLMS PracticalRules), checked below.
+                'rating' => is_int($v) && $v >= 1 && $v <= ($item['max'] ?? 5),
                 'score' => is_numeric($v) && $v >= 0 && (! isset($item['max']) || $v <= $item['max']),
                 'number' => is_numeric($v),
                 'hours' => is_numeric($v) && $v >= 0 && $v <= 24 * 14,
@@ -151,7 +152,7 @@ class Results
             $met = match ($item['kind']) {
                 'pass_fail' => $v === 'pass',
                 'score' => ! isset($item['pass_mark']) || $v >= $item['pass_mark'],
-                'rating' => ! isset($item['pass_min']) || $v >= $item['pass_min'],
+                'rating' => ! isset($item['min']) || $v >= $item['min'],
                 'hours' => ! isset($item['min']) || $v >= $item['min'],
                 default => true,
             };

@@ -40,7 +40,7 @@ class Dispatch
         $claimed = FieldClaim::live()->pluck('practical_enrollment_id');
 
         return PracticalEnrollment::where('status', 'open')
-            ->whereRaw("preferences->>'preferred_date' >= ?", [now()->toDateString()])
+            ->whereRaw("preferences->>'preferred_date' >= ?", [now(config('dmz.local_timezone'))->toDateString()])
             ->whereNotIn('id', $inOffer->merge($claimed)->unique()->all())
             ->orderBy('id')->get()
             ->filter(fn (PracticalEnrollment $p) => collect($p->lessons)->contains(fn ($l) => Lookup::claimable($this->lookup->lessonState($p, $l['lesson_id'])['status'])))
@@ -120,7 +120,7 @@ class Dispatch
     public function offersFor(Instructor $i): Collection
     {
         return FieldOffer::with(['location', 'students.enrollment'])->where('status', 'proposed')
-            ->where('session_date', '>=', now()->toDateString())
+            ->where('session_date', '>=', now(config('dmz.local_timezone'))->toDateString())
             ->whereIn('field_location_id', $i->locations()->pluck('field_locations.id'))
             ->orderBy('session_date')->get();
     }

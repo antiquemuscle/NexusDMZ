@@ -30,7 +30,7 @@ class DashboardController
     public function home(Dispatch $dispatch)
     {
         $i = $this->me();
-        $today = now()->toDateString();
+        $today = now(config('dmz.local_timezone'))->toDateString();
         $classes = FieldClass::where('instructor_id', $i->id)->whereNull('released_at')->withCount(['claims as students_count' => fn ($q) => $q->select(\DB::raw('count(distinct practical_enrollment_id)'))])
             ->orderBy('session_date')->get();
 

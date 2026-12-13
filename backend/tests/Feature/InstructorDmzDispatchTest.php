@@ -12,6 +12,7 @@ use App\Models\PracticalEnrollment;
 use App\Models\User;
 use App\Services\Field\PracticalRules;
 use App\Support\Totp;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -29,18 +30,18 @@ class InstructorDmzDispatchTest extends TestCase
     {
         parent::setUp();
         config(['dmz.kind' => 'instructor']);
-        $this->date = now()->addDays(7)->toDateString();
+        $this->date = now(config('dmz.local_timezone'))->addDays(7)->toDateString();
         foreach (['DFW Local', 'Waco / Central TX', 'Austin / Central TX'] as $n) {
             FieldLocation::create(['name' => $n]);
         }
         $this->practical(1, 'AAAA-AAAA-AAA1', 'Able', ['preferred_date' => $this->date, 'locations' => ['DFW Local', 'Waco / Central TX']]);
         $this->practical(2, 'AAAA-AAAA-AAA2', 'Baker', ['preferred_date' => $this->date, 'locations' => ['waco / central tx', 'DFW Local']]);
         $this->practical(3, 'AAAA-AAAA-AAA3', 'Clark', ['preferred_date' => $this->date, 'locations' => ['DFW Local']]);
-        $this->practical(4, 'AAAA-AAAA-AAA4', 'Davis', ['preferred_date' => now()->addDays(9)->toDateString(), 'locations' => ['Austin / Central TX']]);
+        $this->practical(4, 'AAAA-AAAA-AAA4', 'Davis', ['preferred_date' => now(config('dmz.local_timezone'))->addDays(9)->toDateString(), 'locations' => ['Austin / Central TX']]);
         $this->practical(5, 'AAAA-AAAA-AAA5', 'Evans', null); // hasn't chosen
-        $this->practical(6, 'AAAA-AAAA-AAA6', 'Fox', ['preferred_date' => now()->subDay()->toDateString(), 'locations' => ['DFW Local']]); // date passed
+        $this->practical(6, 'AAAA-AAAA-AAA6', 'Fox', ['preferred_date' => now(config('dmz.local_timezone'))->subDay()->toDateString(), 'locations' => ['DFW Local']]); // date passed
         $this->practical(7, 'AAAA-AAAA-AAA7', 'Gray', ['preferred_date' => $this->date, 'locations' => ['Mars Base']]); // unknown place, same date: placed with the others
-        $this->practical(8, 'AAAA-AAAA-AAA8', 'Hale', ['preferred_date' => now()->addDays(12)->toDateString(), 'locations' => ['Mars Base']]); // nobody to group with: not placed
+        $this->practical(8, 'AAAA-AAAA-AAA8', 'Hale', ['preferred_date' => now(config('dmz.local_timezone'))->addDays(12)->toDateString(), 'locations' => ['Mars Base']]); // nobody to group with: not placed
     }
 
     private function practical(int $id, string $code, string $last, ?array $prefs): void
@@ -96,6 +97,23 @@ class InstructorDmzDispatchTest extends TestCase
         $this->assertSame('cancelled', $dfw->fresh()->status);
         $this->assertSame(4, FieldOutbox::where('kind', 'class_cancelled')->count());
         $this->assertSame(0, FieldClaim::where('status', 'active')->count());
+    }
+
+    public function test_today_is_the_local_day_not_utcs(): void
+    {
+        // 7 PM Central on 12 Dec is already 13 Dec in UTC: a class dated 12 Dec is still today's.
+        $this->travelTo(Carbon::parse('2026-12-13 01:00:00', 'UTC'));
+        PracticalEnrollment::query()->delete();
+        $this->practical(21, 'BBBB-BBBB-BBB1', 'Ivy', ['preferred_date' => '2026-12-12', 'locations' => ['DFW Local']]);
+        $this->practical(22, 'BBBB-BBBB-BBB2', 'Jay', ['preferred_date' => '2026-12-12', 'locations' => ['DFW Local']]);
+        $this->artisan('dmz:dispatch:group')->expectsOutputToContain('1 proposed class for 2 students');
+        $sam = $this->as('sam@example.com', ['DFW Local']);
+        $this->withHeaders($sam)->getJson('/v1/field/offers')->assertOk()->assertJsonCount(1, 'offers')->assertJsonPath('offers.0.session_date', '2026-12-12');
+
+        // At 6 AM UTC on 13 Dec it is midnight in Texas: 12 Dec has passed.
+        $this->travelTo(Carbon::parse('2026-12-13 06:00:00', 'UTC'));
+        $sam = $this->as('sam@example.com', ['DFW Local']);
+        $this->withHeaders($sam)->getJson('/v1/field/offers')->assertOk()->assertJsonCount(0, 'offers');
     }
 
     public function test_ops_manage_locations_and_dispatch_on_the_admin_pages(): void

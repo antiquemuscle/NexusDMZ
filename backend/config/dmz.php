@@ -9,4 +9,8 @@ return [
      * enrollment ones switched off.
      */
     'kind' => env('DMZ_KIND', 'cluster'),
+
+    // The day of the classes: "today" for dispatch and the instructor's pages is the
+    // school's day, not UTC's (after 6 PM Central UTC is already tomorrow).
+    'local_timezone' => env('DMZ_LOCAL_TIMEZONE', 'America/Chicago'),
 ];

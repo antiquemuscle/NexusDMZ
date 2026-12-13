@@ -43,7 +43,8 @@ class InstructorDmzDeskTest extends TestCase
                 ['lesson_id' => 9001, 'version' => 3, 'title' => 'Live-fire range (B-27)', 'template' => 'range_b27', 'required_documents' => ['release_rel_001'], 'items' => [
                     ['key' => 'b27_score', 'label' => 'B-27 score', 'kind' => 'score', 'max' => 250, 'pass_mark' => 175, 'required_to_pass' => true],
                     ['key' => 'range_safety', 'label' => 'Range safety', 'kind' => 'pass_fail', 'required_to_pass' => true],
-                    ['key' => 'grip', 'label' => 'Grip', 'kind' => 'rating', 'min' => 1, 'max' => 5],
+                    ['key' => 'grip', 'label' => 'Grip', 'kind' => 'rating', 'max' => 5],
+                    ['key' => 'conduct_safety', 'label' => 'Safety conduct', 'kind' => 'rating', 'max' => 5, 'min' => 3, 'required_to_pass' => true],
                     ['key' => 'b27_target', 'label' => 'B-27 target', 'kind' => 'attachment', 'document_type' => 'b27_target', 'required_to_pass' => true],
                     ['key' => 'notes', 'label' => 'Notes', 'kind' => 'note'],
                 ]],
@@ -75,7 +76,7 @@ class InstructorDmzDeskTest extends TestCase
     private function resultBody(string $claimId, array $over = []): array
     {
         return array_replace(['result_id' => (string) Str::uuid(), 'claim_id' => $claimId, 'lesson_id' => 9001, 'version' => 3, 'kind' => 'attempt',
-            'assessed_at' => now()->subHour()->toIso8601String(), 'values' => ['b27_score' => 212, 'range_safety' => 'pass', 'grip' => 4, 'notes' => 'Strong.'],
+            'assessed_at' => now()->subHour()->toIso8601String(), 'values' => ['b27_score' => 212, 'range_safety' => 'pass', 'grip' => 4, 'conduct_safety' => 4, 'notes' => 'Strong.'],
             'grade' => 'pass', 'safety_dismissal' => false,
             'files' => [
                 ['file_ref' => 'b27_target', 'document_type' => 'b27_target', 'filename' => 't.jpg', 'content_type' => 'image/jpeg', 'size' => 9, 'sha256' => hash('sha256', 'jpegbytes')],
@@ -145,11 +146,15 @@ class InstructorDmzDeskTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('results.0.error', 'invalid')
             ->assertJsonStructure(['results' => [['errors' => ['values.b27_score', 'values.nope', 'values.grip']]]]);
 
-        // A pass with a B-27 under the pass mark is accepted and the mismatch reported.
-        $body = $this->resultBody($claimId, ['values' => ['b27_score' => 150, 'range_safety' => 'pass']]);
+        // A rating outside 1..max is refused; one under its pass minimum (`min`) is a valid value, not an error.
+        $this->api($sam, 'POST', '/v1/field/results', ['results' => [$this->resultBody($claimId, ['values' => ['b27_score' => 212, 'range_safety' => 'pass', 'conduct_safety' => 0]])]])
+            ->assertUnprocessable()->assertJsonStructure(['results' => [['errors' => ['values.conduct_safety']]]]);
+
+        // A pass with a B-27 under the pass mark and a rating under its minimum is accepted and both mismatches reported.
+        $body = $this->resultBody($claimId, ['values' => ['b27_score' => 150, 'range_safety' => 'pass', 'conduct_safety' => 2]]);
         $res = $this->api($sam, 'POST', '/v1/field/results', ['results' => [$body]])->assertCreated()
             ->assertJsonPath('results.0.status', 'received')->assertJsonPath('results.0.mismatches.0.key', 'b27_score')
-            ->assertJsonCount(2, 'results.0.files_wanted');
+            ->assertJsonPath('results.0.mismatches.1.key', 'conduct_safety')->assertJsonCount(2, 'results.0.files_wanted');
         $wanted = collect($res->json('results.0.files_wanted'))->keyBy('file_ref');
 
         // The same result again is harmless; a different body under the same id is refused; a second attempt is refused.
