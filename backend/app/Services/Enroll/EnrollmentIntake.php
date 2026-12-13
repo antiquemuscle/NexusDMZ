@@ -6,6 +6,7 @@ use App\Models\Catalog;
 use App\Models\CompanyCode;
 use App\Models\EnrollmentRequest;
 use App\Models\Group;
+use App\Models\Platform;
 use App\Models\PlatformKey;
 use App\Models\School;
 use App\Models\Setting;
@@ -86,6 +87,15 @@ class EnrollmentIntake
                     $item['ean'] = $orderId;
                 }
             }
+            // Routing (AEA-REF-ROUTE-001, user 2026-12-13): a course named by its code and language.
+            $routed = $this->route($item, $school, $catalog, $platform);
+            if (isset($routed['refusal'])) {
+                $lines[] = ['index' => $i] + array_intersect_key($item, array_flip(['school_id', 'type', 'course_code', 'language', 'email']));
+                $results[] = ['index' => $i, 'status' => 'refused'] + $routed['refusal'];
+
+                continue;
+            }
+            $item = $routed['item'];
             [$line, $secret, $refusal] = $this->line($i, $item, in_array($item['school_id'], $allowed, true), $school, $catalog);
             if ($invitation && ! $refusal && ($problem = Invitations::lineProblem($invitation, $item))) {
                 [$secret, $refusal] = [[], $problem];
@@ -95,6 +105,12 @@ class EnrollmentIntake
                 $sensitive[$i] = $secret;
             }
             $results[] = ['index' => $i, 'status' => $refusal ? 'refused' : 'accepted'] + ($refusal ?? []);
+        }
+
+        // The order's rules (the bundled MMPI-3 only with Level III or a renewal; the retail one never with them).
+        foreach ($this->orderRules($lines, $results, $catalogs, $schools) as $i => $refusal) {
+            $results[$i] = ['index' => $i, 'status' => 'refused'] + $refusal;
+            unset($sensitive[$i]);
         }
 
         $refused = collect($results)->where('status', 'refused');
@@ -121,6 +137,107 @@ class EnrollmentIntake
         }
 
         return [202, $this->receipt($request)];
+    }
+
+    /**
+     * A line naming its course by routing code (and language) gets the
+     * course's id from the school's catalog. A code that belongs to another
+     * school this platform may enroll into is refused with that school's ID
+     * (wrong_school), so a student never lands in the wrong school.
+     *
+     * @return array{item?: array, refusal?: array}
+     */
+    private function route(array $item, ?School $school, ?Catalog $catalog, Platform $platform): array
+    {
+        $code = isset($item['course_code']) && is_string($item['course_code']) ? strtoupper(trim($item['course_code'])) : '';
+        $type = $item['type'] ?? null;
+        if ($code === '') {
+            if (! isset($item['course_id']) && $type !== 'extension') {
+                return ['refusal' => ['code' => 'invalid', 'message' => 'Name the course by course_id, or by course_code (and language).']];
+            }
+
+            return ['item' => $item];
+        }
+        if (in_array($type, ['curriculum', 'bundle', 'extension'], true)) {
+            return ['item' => $item]; // packages and extensions are named by id
+        }
+        $language = isset($item['language']) ? strtolower((string) $item['language']) : null;
+        $find = fn (?Catalog $c) => $c ? self::byCode((array) ($c->data['courses'] ?? []), $code, $language) : null;
+        if ($catalog && ($course = $find($catalog))) {
+            if (isset($item['course_id']) && (int) $item['course_id'] !== (int) $course['id']) {
+                return ['refusal' => ['code' => 'code_mismatch', 'message' => "course_id {$item['course_id']} is not {$code} at this school.", 'course_id' => (int) $course['id']]];
+            }
+
+            return ['item' => ['course_id' => (int) $course['id']] + $item];
+        }
+        if ($catalog && in_array($code, array_map('strtoupper', (array) ($catalog->data['unpublished_course_codes'] ?? [])), true)) {
+            return ['refusal' => ['code' => 'course_not_published', 'message' => "{$code} is not published at this school."]];
+        }
+        // Not at this school: is it at another school this platform enrolls into?
+        foreach (Catalog::with('school')->whereIn('school_id', $platform->schoolIds())->get() as $other) {
+            if ($other->school_id !== $school?->id && ($course = $find($other))) {
+                return ['refusal' => ['code' => 'wrong_school', 'message' => "{$code} is taught at {$other->school->name}, not at this school.",
+                    'school_id' => $other->school->uid, 'course_id' => (int) $course['id']]];
+            }
+        }
+
+        return ['refusal' => ['code' => 'unknown_course', 'message' => $language ? "No course {$code} in that language at this school." : "No course {$code} at this school."]];
+    }
+
+    /** A catalog course by code and language: the code as written, or the code with -EN / -ES. */
+    public static function byCode(array $courses, string $code, ?string $language): ?array
+    {
+        $codes = $language ? [$code, $code.'-'.strtoupper($language)] : [$code];
+        foreach ($codes as $c) {
+            $hits = array_values(array_filter($courses, fn ($course) => strtoupper((string) ($course['code'] ?? '')) === $c
+                && ($language === null || ($course['language'] ?? 'en') === $language)));
+            if (count($hits) === 1) {
+                return $hits[0];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The catalog's order rules over the accepted lines (2026-12-13): a
+     * course with requires_any needs one of those codes in the same order;
+     * one with excludes_any may not share the order with any of them.
+     *
+     * @return array<int, array> refusals by line index
+     */
+    private function orderRules(array $lines, array $results, $catalogs, $schools): array
+    {
+        $courseOf = function (array $line) use ($catalogs, $schools): ?array {
+            $school = $schools->get($line['school_id'] ?? '');
+            $catalog = $school ? $catalogs->get($school->id) : null;
+            if (! $catalog || ! isset($line['course_id']) || ! in_array($line['type'] ?? null, ['course', 'group_seats'], true)) {
+                return null;
+            }
+
+            return collect($catalog->data['courses'] ?? [])->firstWhere('id', (int) $line['course_id']);
+        };
+        $accepted = [];
+        foreach ($lines as $i => $line) {
+            if (($results[$i]['status'] ?? null) === 'accepted' && ($course = $courseOf($line))) {
+                $accepted[$i] = $course;
+            }
+        }
+        $codes = array_values(array_filter(array_map(fn ($c) => isset($c['code']) ? strtoupper((string) $c['code']) : null, $accepted)));
+        $refusals = [];
+        foreach ($accepted as $i => $course) {
+            $others = array_values(array_diff($codes, [strtoupper((string) ($course['code'] ?? ''))]));
+            $needs = array_map('strtoupper', (array) ($course['requires_any'] ?? []));
+            $never = array_map('strtoupper', (array) ($course['excludes_any'] ?? []));
+            $name = $course['code'] ?? $course['title'] ?? 'This course';
+            if ($needs !== [] && array_intersect($needs, $others) === []) {
+                $refusals[$i] = ['code' => 'requires_course', 'message' => "{$name} is only ordered with one of: ".implode(', ', $needs).'.', 'requires_any' => $needs];
+            } elseif ($never !== [] && ($clash = array_values(array_intersect($never, $others))) !== []) {
+                $refusals[$i] = ['code' => 'not_with', 'message' => "{$name} is never ordered with ".implode(', ', $clash).'.', 'excludes_any' => $never];
+            }
+        }
+
+        return $refusals;
     }
 
     /** @return array{0: array, 1: array, 2: ?array} the line without sensitive values, its sensitive values, a refusal */

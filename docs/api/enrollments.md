@@ -172,6 +172,9 @@ For the schools in the student's authorization (the EAN's courses):
 
 - **One request per authorization** (per EAN), with a line per course,
   across schools. Use the EAN as `order_id` and `idempotency_key`.
+- A `course` or `group_seats` line names its course by `course_id`, **or by
+  `course_code` (and `language`)**: see section 14. Routing by code is the
+  preferred way for onboarding orders (AEA-REF-ROUTE-001).
 - `type`: `course` (`course_id` = a course ID), `curriculum` (`course_id` =
   a package ID), `extension` (`extension_days`; `course_id` optional), or
   `group_seats` (`quantity`; seats for the company's group at that school;
@@ -303,7 +306,8 @@ login per school, the same email address).
 | `429` | Too many requests; wait for `Retry-After`. |
 
 Line `refused` codes: `unknown_school`, `school_not_allowed`,
-`unknown_course`, `course_not_published`, `missing_field` (`key`),
+`unknown_course`, `course_not_published`, `wrong_school` (`school_id`, `course_id`),
+`code_mismatch` (`course_id`), `requires_course` (`requires_any`), `not_with` (`excludes_any`) (section 14), `missing_field` (`key`),
 `invalid_value` (`key`, reason), `unknown_company` (seat lines only since round 5; `RETAIL` is never unknown), `not_invited` (round 5: the line is not one its invitation names, or is for another email), and from the school
 itself `school_refused` (with its message).
 
@@ -577,3 +581,58 @@ enrollment takes, `lms_group_id`, and optionally the seat, `seat_id`
   seat for it. The school's admins are emailed. The line's result lists the
   seat (`seats`: `seat_id`, `status` `used` or `owed`).
 
+## 14. Routing by code (AEA-REF-ROUTE-001, 2026-12-13)
+
+Hal's routing table (AEA-REF-ROUTE-001) names every course by a SKU such as
+`AEA-L3-CLASS-EN` and every school by a slug such as `aea-f31084201`. The
+catalog now carries both, so an onboarding tool routes from the table
+without keeping its own list of course IDs.
+
+**In the catalog**, each school has `slug`, and each course may have:
+
+| Field | Meaning |
+|---|---|
+| `code` | The course's routing code (SKU), unique within the school. `null` if the school has not set one. |
+| `language` | `en` or `es`. |
+| `pair_id` | The other-language version of this course (same school), if there is one. |
+| `requires_any` | Codes, one of which must be in the same order (the bundled MMPI-3 only with Level III, L3 Renewal or L4 Renewal). |
+| `excludes_any` | Codes that may not be in the same order (the retail MMPI-3 never with those). |
+
+**On a line**, instead of `course_id` send:
+
+- `course_code`: the SKU as in the table, for example `AEA-L3-CLASS-EN`; or
+  the base code with `language`, for example `AEA-L3-CLASS` + `"language": "es"`
+  (the DMZ tries `AEA-L3-CLASS-ES`). Case does not matter.
+- `language`: `en` or `es` (optional; English-only codes need none).
+
+The line is checked against the `school_id` it names:
+
+| Result | When |
+|---|---|
+| accepted | The code is a published course at that school. The line is stored with its `course_id`. |
+| `wrong_school` | The code is taught at another school your key may enroll into. The refusal gives that school's `school_id` and the `course_id`: fix the line and resend under a new idempotency key. A student never lands in the wrong school. |
+| `course_not_published` | The code is a course that is not published yet (for example `AEA-BATON-CLASS`, pending). |
+| `unknown_course` | No such code (in that language) at the school. |
+| `code_mismatch` | The line sends both `course_id` and `course_code` and they disagree. |
+
+**Order rules** are checked over the accepted lines of the whole order
+(across schools): a line whose course has `requires_any` is refused with
+`requires_course` if none of those codes is in the order; a line whose course
+has `excludes_any` is refused with `not_with` if any of them is. Example: an
+order with `AEA-MMPI-EN` alone is refused (the bundled MMPI-3 goes with
+Level III or a renewal); `AEA-MMPI-RETAIL-EN` with `AEA-L3-CLASS-EN` is
+refused (the retail one is sold alone, through genericdmz).
+
+A split order (section 6 of the table) is one request with a line per
+school, for example L3 Initial:
+
+```json
+"line_items": [
+  { "school_id": "<aea-f31084201>", "type": "course", "course_code": "AEA-L3-CLASS", "language": "es", "email": "..." },
+  { "school_id": "<aea-f31084201>", "type": "course", "course_code": "AEA-MMPI", "language": "es", "email": "..." },
+  { "school_id": "<hs-f09380201>",  "type": "course", "course_code": "AEA-L3-ONLY", "language": "es", "email": "..." }
+]
+```
+
+Never route to the `licensetocarry` school (Black Forest Reserve); the online
+LTC is `ltc-classroom`.

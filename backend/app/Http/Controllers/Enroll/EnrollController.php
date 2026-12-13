@@ -47,7 +47,10 @@ class EnrollController
             'line_items' => ['required', 'array', 'min:1', 'max:200'],
             'line_items.*.school_id' => ['required', 'string', 'size:26'],
             'line_items.*.type' => ['required', 'in:'.implode(',', EnrollmentIntake::TYPES)],
-            'line_items.*.course_id' => ['required_unless:line_items.*.type,extension', 'nullable', 'integer'],
+            // A course by id, or by its routing code and language (AEA-REF-ROUTE-001, 2026-12-13).
+            'line_items.*.course_id' => ['nullable', 'integer'],
+            'line_items.*.course_code' => ['nullable', 'string', 'max:64'],
+            'line_items.*.language' => ['nullable', 'in:en,es'],
             'line_items.*.quantity' => ['required_if:line_items.*.type,group_seats', 'nullable', 'integer', 'min:1', 'max:10000'],
             'line_items.*.extension_days' => ['nullable', 'integer', 'min:1'],
             'line_items.*.email' => ['required', 'email', 'max:255'],

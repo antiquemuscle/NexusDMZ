@@ -89,6 +89,7 @@ class Catalogs
             'updated_at' => $catalogs->max('received_at')?->toIso8601ZuluString(),
             'schools' => $catalogs->map(fn (Catalog $c) => [
                 'school_id' => $c->school->uid,
+                'slug' => $c->data['school']['slug'] ?? null, // the wire key in AEA-REF-ROUTE-001 (2026-12-13)
                 'name' => $c->school->name,
                 'courses' => array_values($c->data['courses'] ?? []),
                 'packages' => array_values($c->data['packages'] ?? []),
