@@ -6,6 +6,7 @@ use App\Models\AuditEntry;
 use App\Models\FieldClaim;
 use App\Models\FieldFile;
 use App\Models\FieldResult;
+use App\Models\FieldSession;
 use App\Models\Instructor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,7 +24,7 @@ class Results
     public const DISK = 'local';
 
     /** @return array{0: int, 1: array} HTTP status and the answer for one result */
-    public function receive(Instructor $i, array $r): array
+    public function receive(Instructor $i, array $r, ?FieldSession $session = null): array
     {
         $hash = hash('sha256', json_encode($r));
         $existing = FieldResult::where('uid', $r['result_id'])->first();
@@ -59,7 +60,7 @@ class Results
             return [422, ['result_id' => $r['result_id'], 'error' => 'invalid', 'errors' => $errors]];
         }
 
-        $result = DB::transaction(function () use ($i, $r, $claim, $hash, $missing, $mismatches) {
+        $result = DB::transaction(function () use ($i, $r, $claim, $hash, $missing, $mismatches, $session) {
             $result = FieldResult::create([
                 'uid' => $r['result_id'], 'field_claim_id' => $claim->id, 'practical_enrollment_id' => $claim->practical_enrollment_id,
                 'lesson_id' => $claim->lesson_id, 'version' => $claim->version, 'attempt' => $claim->attempt,
@@ -67,6 +68,7 @@ class Results
                 'kind' => $r['kind'], 'corrects' => $r['corrects'] ?? null, 'reason' => $r['reason'] ?? null,
                 'assessed_at' => $r['assessed_at'], 'values' => (object) ($r['values'] ?? []), 'grade' => $r['grade'],
                 'safety_dismissal' => (bool) ($r['safety_dismissal'] ?? false), 'items_missing' => $missing, 'mismatches' => $mismatches, 'body_hash' => $hash,
+                'activity' => Activity::clean($r['activity'] ?? null), 'field_session_id' => $session?->id, 'client_kind' => $session?->clientKey?->kind,
             ]);
             foreach ($r['files'] ?? [] as $f) {
                 // A file already here (same SHA-256), such as a release signed once for two lessons, isn't asked for again.
@@ -84,7 +86,8 @@ class Results
         });
         AuditEntry::record($result->kind === 'correction' ? 'result_correction_received' : 'result_received', "practical {$claim->enrollment->code}",
             ['result' => $result->uid, 'claim' => $claim->uid, 'lesson_id' => $result->lesson_id, 'grade' => $result->grade,
-                'mismatches' => count($mismatches), 'items_missing' => count($missing)], $i->email);
+                'mismatches' => count($mismatches), 'items_missing' => count($missing), 'activity' => count($r['activity'] ?? []),
+                'client' => $session?->clientKey?->kind], $i->email);
 
         return [201, $this->answer($result)];
     }

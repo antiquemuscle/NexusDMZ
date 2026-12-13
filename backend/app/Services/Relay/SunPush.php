@@ -90,6 +90,18 @@ class SunPush
                 $satellite->update(['question_cursor' => $last]);
                 $sent += count($items);
             }
+            // Practical results for consoles (user, 2026-12-13): each with its files and timeline.
+            for ($i = 0; $i < $maxBatches; $i++) {
+                [$items, $last] = PracticalRecords::items($satellite, fn (?string $dmzId) => $this->companyAllows($satellite, $dmzId));
+                if ($last === null) {
+                    break;
+                }
+                if ($items !== [] && ($error = $this->send($satellite, $items))) {
+                    return $this->failed($satellite, $sent, $error);
+                }
+                $satellite->update(['practical_result_cursor' => $last]);
+                $sent += count($items);
+            }
             // Round 3: catalogs, enrollment updates and reports, then a last
             // batch that is always sent so the satellite can hand up what
             // waits for the Sun (decision 52: it never calls the Sun).

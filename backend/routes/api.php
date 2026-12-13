@@ -5,6 +5,7 @@ use App\Http\Controllers\Console\CompanyCodeController;
 use App\Http\Controllers\Console\CompanyLinkController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\InvitationController;
+use App\Http\Controllers\Console\PracticalController as ConsolePracticalController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Console\SeatController;
@@ -105,6 +106,10 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::get('/company-codes', [CompanyCodeController::class, 'index']);
     Route::post('/company-codes', [CompanyCodeController::class, 'store']);
     Route::post('/company-codes/{code}/remove', [CompanyCodeController::class, 'remove'])->where('code', '[A-Za-z]{3}');
+    // 2026-12-13: practical results with their files (the TR-001 PDF) and timeline.
+    Route::get('/practical-results', [ConsolePracticalController::class, 'index']);
+    Route::get('/practical-results/{resultId}', [ConsolePracticalController::class, 'show'])->whereUuid('resultId');
+    Route::get('/practical-results/{resultId}/files/{fileId}', [ConsolePracticalController::class, 'file'])->whereUuid('resultId')->where('fileId', '[A-Za-z0-9_]{1,40}');
 });
 
 /*

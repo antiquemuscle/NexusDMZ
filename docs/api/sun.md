@@ -38,6 +38,7 @@ Schools are `{"uid", "name"}`; a school the satellite hasn't seen is created
 | `invitation` | `data`: the invitation's whole state (round 5) | takes it if newer than its own copy; clears its hand-up mark when the Sun's copy is its own |
 | `group_link` | `school`, `lms_group_id`, `name`, `company_id`, `company_source`, `sharing`, `status`, `managers`, `seats` (round 5) | creates or updates the group with its company and seat counts |
 | `company_link` | `data`: the link's whole state (round 6) | takes it if newer; applies nothing itself (the Sun's `group_link` carries a group's company) |
+| `practical_result` | `school`, `result_id`, `lms_enrollment_id`, `course`, `lesson`, `result_kind`, `corrects`, `reason`, `assessed_at`, `grade`, `safety_dismissal`, `values`, `items_missing`, `mismatches`, `instructor`, `timeline`, `answer` (NexusLMS's, or null), `files: [{file_id, document_type, filename, content_type, size, sha256, content_b64}]` (2026-12-13) | keeps the newest state per `result_id` and each file (checked against its size and SHA-256; a mismatch refuses the batch), for the console's practical results. `content_b64` is null for a file over 12 MB: it stays at the Sun (and in NexusLMS). Sent when the Sun has the result with every file, and again when NexusLMS answers it; its own stream (`practical_result_cursor`), at most 10 MB of files per batch |
 
 The request body also carries `meta` (`push_seconds`, the schools' cycles),
 which the satellite passes on to platforms as `check_again_after`.

@@ -14,7 +14,7 @@ class FieldResult extends Model
     protected function casts(): array
     {
         return ['values' => 'array', 'items_missing' => 'array', 'mismatches' => 'array', 'safety_dismissal' => 'boolean',
-            'certificate_issued' => 'boolean', 'assessed_at' => 'datetime', 'recorded_at' => 'datetime'];
+            'certificate_issued' => 'boolean', 'assessed_at' => 'datetime', 'recorded_at' => 'datetime', 'activity' => 'array'];
     }
 
     public function claim()

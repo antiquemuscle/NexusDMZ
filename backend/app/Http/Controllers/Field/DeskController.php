@@ -8,6 +8,7 @@ use App\Models\FieldClass;
 use App\Models\FieldFile;
 use App\Models\FieldResult;
 use App\Models\FieldSession;
+use App\Services\Field\Activity;
 use App\Services\Field\Claims;
 use App\Services\Field\Dispatch;
 use App\Services\Field\Lookup;
@@ -230,12 +231,22 @@ class DeskController
             'results.*.files.*.content_type' => ['required', Rule::in(FieldFile::TYPES)],
             'results.*.files.*.size' => ['required', 'integer', 'min:1', 'max:'.FieldFile::MAX_BYTES],
             'results.*.files.*.sha256' => ['required', 'regex:/^[0-9a-f]{64}$/'],
+            'results.*.activity' => ['nullable', 'array'],
         ]);
-        $i = $this->session($request)->instructor;
+        // The kiosk's activity list (user, 2026-12-13): times and plain facts only.
+        $errors = [];
+        foreach ($request->input('results') as $n => $r) {
+            $errors += Activity::check($r['activity'] ?? null, "results.{$n}.activity");
+        }
+        if ($errors) {
+            return $this->err('invalid', 422, ['errors' => $errors]);
+        }
+        $session = $this->session($request);
+        $i = $session->instructor;
         $answers = [];
         $worst = 200;
         foreach ($request->input('results') as $r) {
-            [$status, $answer] = $this->results->receive($i, $r);
+            [$status, $answer] = $this->results->receive($i, $r, $session);
             $answers[] = $answer;
             $worst = max($worst, $status === 201 ? 200 : $status);
         }

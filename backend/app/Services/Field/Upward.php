@@ -6,6 +6,7 @@ use App\Models\AuditEntry;
 use App\Models\FieldFile;
 use App\Models\FieldOutbox;
 use App\Models\FieldResult;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -37,7 +38,56 @@ class Upward
             'instructor' => ['name' => $r->instructor_name, 'licence' => $r->instructor_licence],
             'files' => $r->files->map(fn (FieldFile $f) => ['file_id' => $f->uid, 'file_ref' => $f->file_ref, 'document_type' => $f->document_type,
                 'filename' => $f->filename, 'content_type' => $f->content_type, 'size' => (int) $f->size, 'sha256' => $f->sha256])->values()->all(),
+            'timeline' => self::timeline($r),
         ]]);
+    }
+
+    /**
+     * Everything this DMZ and the kiosk know about how the result came to be,
+     * by time (user, 2026-12-13): the class offered and claimed, the lesson
+     * claimed, the instructor's sign-in and app, the kiosk's own activity,
+     * the result and each file received. NexusLMS writes each entry to the
+     * enrollment's audit trail; consoles see it with the record.
+     *
+     * @return list<array{at: string, event: string, source: string, detail?: array}>
+     */
+    public static function timeline(FieldResult $r): array
+    {
+        $r->loadMissing(['files', 'claim']);
+        $t = [];
+        $add = function ($at, string $event, string $source, array $detail = []) use (&$t) {
+            if ($at) {
+                $t[] = ['at' => Carbon::parse($at)->utc()->toIso8601ZuluString(), 'event' => $event, 'source' => $source]
+                    + (($detail = array_filter($detail, fn ($v) => $v !== null)) ? ['detail' => $detail] : []);
+            }
+        };
+        $offer = DB::table('field_offer_students')->join('field_offers', 'field_offers.id', '=', 'field_offer_students.field_offer_id')
+            ->leftJoin('field_locations', 'field_locations.id', '=', 'field_offers.field_location_id')
+            ->where('field_offer_students.practical_enrollment_id', $r->practical_enrollment_id)
+            ->where('field_offers.field_class_id', $r->claim?->field_class_id)
+            ->select('field_offers.uid', 'field_offers.created_at', 'field_offers.claimed_at', 'field_offers.session_date', 'field_locations.name as location', 'field_offer_students.fit')
+            ->first();
+        if ($offer) {
+            $add($offer->created_at, 'class_offered', 'kioskdmz', ['offer' => $offer->uid, 'session_date' => $offer->session_date, 'location' => $offer->location, 'fit' => $offer->fit]);
+            $add($offer->claimed_at, 'class_claimed', 'kioskdmz', ['offer' => $offer->uid, 'instructor' => $r->instructor_name]);
+        }
+        $add($r->claim?->created_at, 'lesson_claimed', 'kioskdmz', ['claim' => $r->claim?->uid, 'lesson_id' => $r->lesson_id, 'attempt' => $r->attempt]);
+        if ($r->field_session_id && ($s = DB::table('field_sessions')->find($r->field_session_id))) {
+            $add($s->created_at, 'instructor_signed_in', 'kioskdmz', ['instructor' => $r->instructor_name, 'app' => $r->client_kind, 'session' => $s->prefix]);
+        }
+        foreach ($r->activity ?? [] as $a) {
+            $add($a['at'], $a['event'], 'kiosk', ($a['detail'] ?? []) + (isset($a['app']) ? ['app' => $a['app']] : []));
+        }
+        $add($r->assessed_at, 'assessed', 'kiosk', ['grade' => $r->grade, 'instructor' => $r->instructor_name]);
+        $add($r->created_at, $r->kind === 'correction' ? 'correction_received' : 'result_received', 'kioskdmz',
+            ['result' => $r->uid, 'app' => $r->client_kind, 'items_missing' => count($r->items_missing ?? []), 'mismatches' => count($r->mismatches ?? [])]);
+        foreach ($r->files as $f) {
+            $add($f->received_at, 'file_received', 'kioskdmz', ['document_type' => $f->document_type, 'filename' => $f->filename, 'size' => (int) $f->size]);
+        }
+        $add(now(), 'filed', 'kioskdmz');
+        usort($t, fn ($x, $y) => strcmp($x['at'], $y['at']));
+
+        return $t;
     }
 
     /** What the answer to a push hands up. */

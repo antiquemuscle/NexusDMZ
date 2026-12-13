@@ -56,6 +56,7 @@ class SatelliteIntake
                     'report' => $this->report($item),
                     'invitation' => $this->invitations->fromSun($item['data']),
                     'group_link' => $this->groupLink($item),
+                    'practical_result' => PracticalRecords::fromSun($item, $this->school($item['school'])),
                     'event' => (function () use ($item, &$project, &$events) {
                         $school = $this->school($item['school']);
                         $events += DB::table('events')->insertOrIgnore([

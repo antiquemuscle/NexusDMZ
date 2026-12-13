@@ -447,6 +447,46 @@ Refusals per result: `422 invalid` (with `errors` by field, such as
 `409 attempt_already_sent` (send a correction), `409 result_conflict`.
 A grade of `dismissed` always comes with `safety_dismissal: true`.
 
+#### The activity list (2026-12-13)
+
+Send what your apps saw, and when, with each result as an optional
+`activity` list. It goes into the student's **audit trail in NexusLMS**,
+step by step, with the DMZ's own times (the class offered and claimed,
+the lesson claimed, the instructor's sign-in and app, the result and each
+file received, at the Sun, collected by NexusLMS). LEXaiNOVA consoles
+see it with the result.
+
+```json
+"activity": [
+  { "event": "student_checked_in", "at": "2026-12-14T08:02:11-06:00", "app": "aea_kiosk",
+    "detail": { "station": "Lane 4", "check_in_method": "qr" } },
+  { "event": "id_verified", "at": "2026-12-14T08:03:40-06:00", "detail": { "method": "visual" } },
+  { "event": "release_signed", "at": "2026-12-14T08:05:02-06:00", "detail": { "form": "REL-001", "capture": "touchscreen" } },
+  { "event": "string_scored", "at": "2026-12-14T10:41:00-06:00", "detail": { "string": 3, "score": 72 } },
+  { "event": "target_photo_taken", "at": "2026-12-14T10:44:30-06:00" },
+  { "event": "instructor_signed_off", "at": "2026-12-14T16:39:00-06:00" },
+  { "event": "class_closed", "at": "2026-12-14T16:45:00-06:00", "app": "web_portal" },
+  { "event": "release_scan_uploaded", "at": "2026-12-15T09:12:00-06:00", "detail": { "form": "REL-002" } }
+]
+```
+
+- **`event`:** your name for the step, lower case: letters, digits, `_`
+  and `.` (up to 60). Suggested names are above; use your own for
+  anything else your apps record (sign-in and sign-out, a check-in, each
+  segment scored, an upload, a sync after being offline).
+- **`at`:** when it happened on the device, ISO 8601 with its offset.
+- **`app`** (optional): which app saw it (`aea_kiosk`, `web_portal`,
+  `phone`).
+- **`detail`** (optional): up to 20 plain values (text up to 500
+  characters, numbers, true/false). **Never** personal or sensitive data:
+  keys naming ID or licence numbers, dates of birth, medical, health,
+  disability or ADA matters, addresses, locations or GPS, biometrics,
+  signatures as images, phone numbers, emails, passwords or tokens are
+  refused (`422 invalid`, `errors` naming the key), and nothing in that
+  batch is stored. ADA data never goes to a DMZ.
+- Up to 300 entries per result. A correction carries its own list (the
+  steps of the correction, such as the scan uploaded at the office).
+
 ### 4.6 Upload a file: `PUT /files/{file_id}`
 
 The body is the file itself, with its `Content-Type`. The DMZ checks the

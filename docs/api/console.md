@@ -720,3 +720,39 @@ and returned on reads and to the onboarding site, for rules that may come
 later (decision 108). Errors: `unknown_group`, `seat_not_available`,
 `group_required`.
 
+## Practical results (2026-12-13)
+
+Range and other practical results from the field apps (the instructor
+DMZ's kiosk), as NexusLMS answered them, with their files (the **TR-001
+PDF**, a target photo, signed releases) and their **timeline**. The Sun
+pushes them down to this DMZ (consoles never call the Sun, intent/32
+decision 42). You see a result as far as your scopes (and the `as` user's
+rule) let you see the enrollment it belongs to.
+
+- **`GET /v1/console/practical-results`**: a page by id (`after`,
+  `limit`), newest state of each result. Filters: `school` (UID),
+  `dmz_student_id`, `lms_enrollment_id`, `since` (ISO 8601: changed
+  since). Each: `result_id`, `school`, `lms_enrollment_id`,
+  `dmz_student_id`, `course {id, title}`, `lesson {id, title, version,
+  attempt}`, `kind` (attempt | correction), `corrects`, `grade` (pass |
+  retest_needed | dismissed), `safety_dismissal`, `assessed_at`,
+  `status` and `outcome` (NexusLMS's answer: `recorded` / `passed`,
+  `retest_needed`, `held` for a dismissal; null until it answers),
+  `instructor {name, licence}`, `items_missing`, `mismatches`, `files`
+  (`file_id`, `document_type`, `filename`, `content_type`, `size`,
+  `sha256`, `available`, `download`), `updated_at`.
+- **`GET /v1/console/practical-results/{result_id}`**: the same, plus
+  `values` (every item the instructor recorded), `reason` (a
+  correction's), `answer`, and `timeline`: every step by time, each
+  `{at, event, source, detail}` where `source` is `kiosk` (the field
+  app's own activity list), `kioskdmz`, or `sun`. Steps include the class
+  offered and claimed, the lesson claimed, the instructor's sign-in and
+  app, the kiosk's check-in, ID check, releases, scoring and sign-off,
+  the result and each file received, at the Sun, collected and answered
+  by NexusLMS.
+- **`GET /v1/console/practical-results/{result_id}/files/{file_id}`**:
+  the file's bytes (`Content-Type` as sent, `X-Content-SHA256`, no
+  caching). Every request is in this DMZ's audit log. `404 not_found`
+  outside your scope; `404 file_not_here` for a file over 12 MB, which
+  stays at the Sun and in NexusLMS.
+

@@ -8,7 +8,9 @@ use App\Models\PracticalFile;
 use App\Models\PracticalUp;
 use App\Models\Satellite;
 use App\Models\School;
+use App\Support\Seq;
 use App\Support\Signature;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -66,6 +68,9 @@ class PracticalRelay
                     'content_type' => (string) $f['content_type'], 'size' => (int) $f['size'], 'sha256' => strtolower((string) $f['sha256'])]);
             }
         }
+        if ($known && $row->kind === 'result' && $row->files_complete) {
+            self::toConsoles($row);
+        }
         AuditEntry::record($known ? 'practical_up_received' : 'practical_up_refused', "practical {$item['school_uid']}/{$item['lms_enrollment_id']}",
             ['uid' => $item['uid'], 'kind' => $item['kind'], 'from' => $s->name], 'the Sun');
 
@@ -95,7 +100,41 @@ class PracticalRelay
             Storage::disk(self::DISK)->put($stored, $body);
             $f->update(['path' => $stored, 'fetched_at' => now()]);
         }
+        $was = $row->files_complete;
         $row->update(['files_tried_at' => now(), 'files_complete' => ! $row->files()->whereNull('path')->exists()]);
+        if (! $was && $row->files_complete && $row->kind === 'result') {
+            self::toConsoles($row);
+        }
+    }
+
+    /**
+     * A result (with every file) takes a new position in the stream pushed
+     * down to cluster satellites, for LEXaiNOVA consoles (user, 2026-12-13;
+     * intent/32 decision 42): when its files are all here, and again when
+     * NexusLMS answers it.
+     */
+    public static function toConsoles(PracticalUp $row): void
+    {
+        $row->update(['push_seq' => Seq::next()]);
+    }
+
+    /** The Sun's own steps, added to the instructor DMZ's timeline. */
+    public static function timeline(PracticalUp $u): array
+    {
+        $t = array_values(array_filter((array) ($u->payload['timeline'] ?? []), 'is_array'));
+        $t[] = ['at' => $u->created_at->utc()->toIso8601ZuluString(), 'event' => 'at_sun', 'source' => 'sun'];
+        if ($fetched = $u->files->max('fetched_at')) {
+            $t[] = ['at' => Carbon::parse($fetched)->utc()->toIso8601ZuluString(), 'event' => 'files_at_sun', 'source' => 'sun', 'detail' => ['files' => $u->files->count()]];
+        }
+        if ($u->delivered_at) {
+            $t[] = ['at' => $u->delivered_at->utc()->toIso8601ZuluString(), 'event' => 'collected_by_nexuslms', 'source' => 'sun'];
+        }
+        if ($u->answered_at) {
+            $t[] = ['at' => $u->answered_at->utc()->toIso8601ZuluString(), 'event' => 'answered_by_nexuslms', 'source' => 'sun', 'detail' => array_filter(['status' => $u->answer['status'] ?? null, 'outcome' => $u->answer['outcome'] ?? null])];
+        }
+        usort($t, fn ($x, $y) => strcmp((string) $x['at'], (string) $y['at']));
+
+        return $t;
     }
 
     /** Acknowledgements for the next push: items held here with all their files. */
@@ -122,6 +161,7 @@ class PracticalRelay
                 if ($u->kind === 'result') {
                     $p['files'] = $u->files->map(fn (PracticalFile $f) => ['file_id' => $f->file_id, 'document_type' => $f->document_type, 'filename' => $f->filename,
                         'content_type' => $f->content_type, 'size' => (int) $f->size, 'sha256' => $f->sha256, 'download' => "/v1/practical/files/{$f->file_id}"])->all();
+                    $p['timeline'] = self::timeline($u);
                 }
                 unset($p['school_uid']);
 
@@ -147,6 +187,9 @@ class PracticalRelay
                     'certificate_issued' => (bool) ($a['certificate_issued'] ?? false), 'reason' => $a['reason'] ?? null], fn ($v) => $v !== null),
                 'answered_at' => now(), 'answer_sent_at' => null,
             ] : []));
+            if ($final) {
+                self::toConsoles($u);
+            }
             AuditEntry::record('practical_up_answered', "practical {$school->uid}/{$u->lms_enrollment_id}", ['uid' => $u->uid, 'status' => $a['status']], "school {$school->name}");
             $accepted++;
         }
