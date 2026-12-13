@@ -46,6 +46,13 @@ folder, compose project, database and nginx port.
 | genericdmz.lexainova.com | /var/www/genericdmz.lexainova.com | genericdmz | 8093 | satellite |
 | kioskdmz.lexainova.com | /var/www/kioskdmz.lexainova.com | kioskdmz | 8094 | instructor DMZ (`DMZ_KIND=instructor` in backend/.env; added to the Sun with `--instructor`; nginx `client_max_body_size 21M` for 20 MB files) |
 
+**kioskdmz.lexainova.com is shared (from 2026-12-12, set up by Hal's agent).** Its host
+nginx site (copy in `deploy/kioskdmz-host-nginx.conf`) sends `/v1/`, `/admin`,
+`/instructor`, `/up` and `/build/` to this app (127.0.0.1:8094), and everything else,
+including `/` and `/api/`, to Hal's governance suite v2.5 (127.0.0.1:8100 API, 8101 web;
+the same containers as gov.lexainova.com). A new top-level route in this app must be
+added to that site or it reaches Hal's app. Upload limit there is 50M.
+
 `DMZ_PROJECT` in a site's `.env` names its compose project and its backup
 folder (`/var/backups/<project>`), so the stacks never touch each other.
 Each has its own nginx site (a copy of `host-nginx.conf` with the name and
