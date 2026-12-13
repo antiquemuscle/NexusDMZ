@@ -10,8 +10,8 @@ cd "$ROOT"
 "$C" up -d
 "$C" exec -T dmz_php composer install --no-dev --optimize-autoloader --no-interaction -q
 "$C" exec -T dmz_php chown -R www-data:www-data storage bootstrap/cache
-"$C" exec -T dmz_php php artisan migrate --force
-"$C" exec -T dmz_php php artisan optimize
+"$C" exec -T --user www-data dmz_php php artisan migrate --force
+"$C" exec -T --user www-data dmz_php php artisan optimize
 "$C" restart dmz_queue dmz_scheduler dmz_php
 "$C" ps --format 'table {{.Service}}\t{{.Status}}'
 PORT="$(grep -E '^DMZ_HTTP_PORT=' .env | cut -d= -f2 || true)"

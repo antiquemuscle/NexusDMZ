@@ -37,6 +37,8 @@ services:
     build: ./docker/php
     container_name: dmz_queue
     restart: unless-stopped
+    # Same user as php-fpm, so files it stores (e.g. practical files the Sun fetches) are readable by the web side.
+    user: www-data
     command: php artisan queue:work --tries=5 --sleep=1
     volumes:
       - ./backend:/var/www/html
@@ -46,6 +48,7 @@ services:
     build: ./docker/php
     container_name: dmz_scheduler
     restart: unless-stopped
+    user: www-data
     command: php artisan schedule:work
     volumes:
       - ./backend:/var/www/html
