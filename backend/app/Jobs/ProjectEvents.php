@@ -3,11 +3,13 @@
 namespace App\Jobs;
 
 use App\Models\Answer;
+use App\Models\Certificate;
 use App\Models\Enrollment;
 use App\Models\Event;
 use App\Models\Group;
 use App\Models\GroupMembership;
 use App\Models\GroupSeat;
+use App\Models\License;
 use App\Models\Person;
 use App\Services\Feed;
 use App\Services\Seats;
@@ -176,6 +178,36 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                 if (! $enrollment->shared_at || $at->gte($enrollment->shared_at)) {
                     $enrollment->update(['shared' => (bool) $p['shared'], 'shared_at' => $at, 'agreement_version' => $p['agreement_version'] ?? null]);
                 }
+
+                return null;
+
+            case 'certificate.changed':
+                $cert = Certificate::firstOrNew(['school_id' => $event->school_id, 'lms_certificate_id' => $p['lms_certificate_id']]);
+                if ($cert->changed_at && $cert->changed_at->gt($at)) {
+                    return null; // an older state arriving late
+                }
+                $cert->fill([
+                    'person_id' => $person->id, 'lms_enrollment_id' => $p['lms_enrollment_id'] ?? null, 'number' => $p['number'] ?? null,
+                    'issued_at' => $p['issued_at'] ?? null, 'expires_at' => $p['expires_at'] ?? null, 'cancelled_at' => $p['cancelled_at'] ?? null,
+                    'changed_at' => $at,
+                ])->save();
+
+                return null;
+
+            case 'license.changed':
+            case 'license.removed':
+                $license = License::firstOrNew(['school_id' => $event->school_id, 'lms_license_id' => $p['lms_license_id']]);
+                if ($license->changed_at && $license->changed_at->gt($at)) {
+                    return null;
+                }
+                $license->fill($event->type === 'license.removed'
+                    ? ['person_id' => $person->id, 'removed_at' => $at, 'shared' => false, 'changed_at' => $at]
+                    : [
+                        'person_id' => $person->id, 'state' => $p['state'] ?? null, 'number' => $p['number'] ?? null,
+                        'expires_on' => $p['expires_on'] ?? null, 'is_home' => (bool) ($p['is_home'] ?? false),
+                        'shared' => (bool) $p['shared'], 'agreement_version' => $p['agreement_version'] ?? null,
+                        'removed_at' => null, 'changed_at' => $at,
+                    ])->save();
 
                 return null;
 

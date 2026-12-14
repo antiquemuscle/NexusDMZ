@@ -92,6 +92,29 @@ final class EventTypes
                 'shared' => ['required', 'boolean'],
                 'agreement_version' => ['nullable', 'integer', 'min:1'],
             ],
+            // User 2026-12-14: a certificate issued for an enrollment (number and dates only; never the PDF here).
+            // It is visible wherever its enrollment is.
+            'certificate.changed' => $student + [
+                'lms_certificate_id' => ['required', 'integer'],
+                'lms_enrollment_id' => ['nullable', 'integer'],
+                'number' => ['nullable', 'string', 'max:120'],
+                'issued_at' => ['nullable', 'date'],
+                'expires_at' => ['nullable', 'date'],
+                'cancelled_at' => ['nullable', 'date'],
+            ],
+            // User 2026-12-14: a license on the student's dashboard, with their tick (shown to their employers only when shared).
+            'license.changed' => $student + [
+                'lms_license_id' => ['required', 'integer'],
+                'state' => ['nullable', 'string', 'max:10'],
+                'number' => ['nullable', 'string', 'max:120'],
+                'expires_on' => ['nullable', 'date'],
+                'is_home' => ['nullable', 'boolean'],
+                'shared' => ['required', 'boolean'],
+                'agreement_version' => ['nullable', 'integer', 'min:1'],
+            ],
+            'license.removed' => $student + [
+                'lms_license_id' => ['required', 'integer'],
+            ],
             'question.answered' => $student + [
                 'lms_enrollment_id' => ['nullable', 'integer'],
                 'serial' => ['required', 'string', 'max:64'],

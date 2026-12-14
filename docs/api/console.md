@@ -254,6 +254,9 @@ position it has already handed out, so nothing is missed between reads.
 | `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `status`, `enrolled_at`, `expires_at` | A new enrollment. |
 | `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100 or null), `expires_at` | Keep the status with the latest `occurred_at`. An older change can arrive after a newer one. |
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` | One question asked and answered. |
+| `certificate.changed` (2026-12-14) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at` | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
+| `license.changed` (2026-12-14) | `lms_license_id`, `state`, `number`, `expires_on`, `is_home`, `shared`, `agreement_version` | A license the student shared with their employers. Upsert by `lms_license_id`. When the student stops sharing it, the item carries only `lms_license_id` and `withdrawn: true`: **delete the license you hold.** |
+| `license.removed` (2026-12-14) | `lms_license_id`, `withdrawn: true` | The student removed the license. Delete it. |
 
 **Enrollment status:**
 
@@ -350,8 +353,8 @@ students who have neither yet.
 
 ### 8.6 `GET /v1/console/students/{dmz_student_id}`
 
-One student, with the groups and enrollments you may see, and each
-enrollment's status history. `404 not_found` if the student is outside your
+One student, with the groups, enrollments and licenses you may see, and each
+enrollment's status history and certificates. `404 not_found` if the student is outside your
 view.
 
 ```json
@@ -366,13 +369,27 @@ view.
                      "status": "completed", "final_score": 88.5,
                      "enrolled_at": "2026-11-28T09:30:00Z", "expires_at": "2027-05-27T09:30:00Z",
                      "status_at": "2026-12-04T16:10:00Z",
+                     "certificates": [ { "lms_certificate_id": 801, "number": "AEA-2026-000801",
+                                         "issued_at": "2026-12-04T16:12:00Z", "expires_at": null, "cancelled_at": null } ],
                      "history": [ { "status": "active", "final_score": null, "at": "2026-11-28T09:30:00Z" },
-                                  { "status": "completed", "final_score": 88.5, "at": "2026-12-04T16:10:00Z" } ] } ] } }
+                                  { "status": "completed", "final_score": 88.5, "at": "2026-12-04T16:10:00Z" } ] } ],
+  "licenses": [ { "school": "01kx…", "lms_license_id": 31, "state": "TX", "number": "2512345",
+                  "expires_on": "2028-01-31", "is_home": true, "shared": true } ] } }
 ```
+
+**Certificates and licenses (2026-12-14):** the sharing agreement covers
+only what a company didn't pay for: the student's own courses (no EAN),
+with their certificates, and their licenses. A certificate is shown
+wherever its enrollment is: to the course's own company, and to the
+student's employers once the student shares the course. A license is
+shown to the student's employers only while the student shares it (a
+console scoped to a whole school sees every license there). Only the
+certificate's number and dates come here, never its PDF.
 
 ### 8.7 `GET /v1/console/enrollments`
 
-A list of enrollments, each shaped as in 8.6 but without `history`.
+A list of enrollments, each shaped as in 8.6 but without `history` (with
+`certificates`).
 
 **`ean` and `retail` (2026-12-10):** the EAN the enrollment came with, and
 `retail: true` when it has none (a course the student paid for). The EAN
@@ -387,7 +404,8 @@ Filters: `?company_code=LNS`, and `?company=LONESTAR` (its own enrollments
 and those of every code mapped to it).
 
 **`shared` (2026-12-10, NexusLMS intent/34 stage 5):** the student's
-consent on this course. `null`: their school does not ask, and the earlier
+consent on this course. Since 2026-12-14 a student can only share a course
+no company paid for (no EAN); a company's course is always its own. `null`: their school does not ask, and the earlier
 rules apply (a RETAIL course shows to a company the student gave
 permission or was linked to). `true` or `false`: the school asks per
 course. A company then sees the course when it is the course's own

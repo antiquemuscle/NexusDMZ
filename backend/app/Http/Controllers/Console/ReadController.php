@@ -135,6 +135,13 @@ class ReadController extends ConsoleController
         )->get();
         $enrollments = $this->enrollmentQuery($access)->where('enrollments.person_id', $id)->orderBy('enrollments.id')->get();
         $history = DB::table('enrollment_history')->whereIn('enrollment_id', $enrollments->pluck('id'))->orderBy('at')->orderBy('id')->get()->groupBy('enrollment_id');
+        $certificates = self::certificates($enrollments);
+        // Licenses (user, 2026-12-14): shown to the student's employers only when the student shared them.
+        $licenses = $access->records(
+            DB::table('licenses')->join('schools', 'schools.id', '=', 'licenses.school_id')->where('licenses.person_id', $id)->whereNull('licenses.removed_at')
+                ->orderBy('licenses.id')->select('licenses.*', 'schools.uid as school_uid'),
+            'licenses.school_id', 'licenses.company_id', 'licenses.person_id', 'licenses.shared',
+        )->get();
 
         return $this->ok([
             'data' => ['dmz_student_id' => $person->dmz_id] + Feed::studentData($person) + [
@@ -142,7 +149,11 @@ class ReadController extends ConsoleController
                     'school' => $g->school_uid, 'lms_group_id' => (int) $g->lms_group_id, 'name' => $g->name, 'company_id' => $g->company_id,
                     'joined_at' => self::time($g->joined_at), 'left_at' => self::time($g->left_at),
                 ])->all(),
-                'enrollments' => $enrollments->map(fn ($e) => self::enrollment($e) + [
+                'licenses' => $licenses->map(fn ($l) => [
+                    'school' => $l->school_uid, 'lms_license_id' => (int) $l->lms_license_id, 'state' => $l->state, 'number' => $l->number,
+                    'expires_on' => $l->expires_on, 'is_home' => (bool) $l->is_home, 'shared' => (bool) $l->shared,
+                ])->values()->all(),
+                'enrollments' => $enrollments->map(fn ($e) => self::enrollment($e, $certificates) + [
                     'history' => ($history[$e->id] ?? collect())->map(fn ($h) => ['status' => $h->status, 'final_score' => $h->final_score === null ? null : (float) $h->final_score, 'at' => self::time($h->at)])->values()->all(),
                 ])->all(),
             ],
@@ -162,7 +173,10 @@ class ReadController extends ConsoleController
             ->when($request->query('company'), fn ($q, $company) => $q->where(fn ($w) => $w->where('enrollments.company_id', $company)
                 ->orWhereIn('enrollments.company_code', fn ($s) => $s->select('code')->from('company_codes')->where('company_id', $company))));
 
-        return $this->list($q->get(), $limit, fn ($e) => self::enrollment($e));
+        $rows = $q->get();
+        $certificates = self::certificates($rows);
+
+        return $this->list($rows, $limit, fn ($e) => self::enrollment($e, $certificates));
     }
 
     public function answers(Request $request)
@@ -233,7 +247,24 @@ class ReadController extends ConsoleController
         return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared', 'enrollments.company_code');
     }
 
-    private static function enrollment(object $e): array
+    /** Certificates of these (already visible) enrollments, keyed "school:lms enrollment id" (user, 2026-12-14). */
+    private static function certificates($enrollments): array
+    {
+        if ($enrollments->isEmpty()) {
+            return [];
+        }
+
+        return DB::table('certificates')
+            ->where(fn ($w) => $enrollments->each(fn ($e) => $w->orWhere(fn ($o) => $o->where('school_id', $e->school_id)->where('lms_enrollment_id', $e->lms_enrollment_id))))
+            ->orderBy('id')->get()
+            ->groupBy(fn ($c) => $c->school_id.':'.$c->lms_enrollment_id)
+            ->map(fn ($g) => $g->map(fn ($c) => [
+                'lms_certificate_id' => (int) $c->lms_certificate_id, 'number' => $c->number,
+                'issued_at' => self::time($c->issued_at), 'expires_at' => self::time($c->expires_at), 'cancelled_at' => self::time($c->cancelled_at),
+            ])->values()->all())->all();
+    }
+
+    private static function enrollment(object $e, array $certificates = []): array
     {
         return [
             'id' => (int) $e->id,
@@ -253,6 +284,7 @@ class ReadController extends ConsoleController
             'enrolled_at' => self::time($e->enrolled_at),
             'expires_at' => self::time($e->expires_at),
             'status_at' => self::time($e->status_at),
+            'certificates' => $certificates[$e->school_id.':'.$e->lms_enrollment_id] ?? [],
         ];
     }
 

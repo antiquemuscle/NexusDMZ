@@ -250,4 +250,51 @@ class ConsoleApiTest extends IntakeTestCase
         $other = $this->console('Other only', [['company_id' => 'OTHER']]);
         $this->assertSame([], $seen($other));
     }
+
+    public function test_certificates_follow_their_course_and_licenses_show_to_employers_only_when_shared(): void
+    {
+        $id = $this->register(107, 'Gus', 'Tester', 'gus@example.com', ['7135550107'])->json('dmz_student_id');
+        $f = ['dmz_student_id' => $id, 'lms_user_id' => 107];
+        $ev = fn (string $key, string $type, string $at, array $p) => ['id' => $key, 'type' => $type, 'occurred_at' => $at, 'payload' => $f + $p];
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            $ev('g1', 'enrollment.created', '2026-12-14T09:00:00Z', ['lms_enrollment_id' => 1071, 'lms_course_id' => 1, 'course_code' => 'C1071', 'company_id' => 'HARBOR', 'ean' => 'EANH7', 'status' => 'completed', 'shared' => false]),
+            $ev('g2', 'enrollment.created', '2026-12-14T09:00:00Z', ['lms_enrollment_id' => 1072, 'lms_course_id' => 2, 'course_code' => 'C1072', 'company_id' => null, 'ean' => null, 'status' => 'completed', 'shared' => false]),
+            $ev('g3', 'certificate.changed', '2026-12-14T09:05:00Z', ['lms_certificate_id' => 501, 'lms_enrollment_id' => 1071, 'number' => 'CERT-501', 'issued_at' => '2026-12-14T09:05:00Z']),
+            $ev('g4', 'certificate.changed', '2026-12-14T09:06:00Z', ['lms_certificate_id' => 502, 'lms_enrollment_id' => 1072, 'number' => 'CERT-502', 'issued_at' => '2026-12-14T09:06:00Z']),
+            $ev('g5', 'license.changed', '2026-12-14T09:07:00Z', ['lms_license_id' => 31, 'state' => 'TX', 'number' => 'L-31', 'expires_on' => '2028-01-31', 'is_home' => true, 'shared' => false]),
+        ]])->assertOk();
+        $harbor = $this->console('Harbor only', [['company_id' => 'HARBOR']]);
+        $student = fn () => $this->asConsole($harbor, 'GET', "/v1/console/students/{$id}")->assertOk()->json('data');
+
+        // The company's own course comes with its certificate; the student's own course and license stay hidden.
+        $this->assertSame(['C1071'], array_column(array_column($student()['enrollments'], 'course'), 'code'));
+        $this->assertSame('CERT-501', $student()['enrollments'][0]['certificates'][0]['number']);
+        $this->assertSame([], $student()['licenses']);
+
+        // Shared: the RETAIL course with its certificate, and the license.
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            $ev('g6', 'enrollment.sharing_changed', '2026-12-14T10:00:00Z', ['lms_enrollment_id' => 1072, 'shared' => true, 'agreement_version' => 2]),
+            $ev('g7', 'license.changed', '2026-12-14T10:00:00Z', ['lms_license_id' => 31, 'state' => 'TX', 'number' => 'L-31', 'expires_on' => '2028-01-31', 'is_home' => true, 'shared' => true, 'agreement_version' => 2]),
+        ]])->assertOk();
+        $data = $student();
+        $this->assertSame('CERT-502', collect($data['enrollments'])->firstWhere('course.code', 'C1072')['certificates'][0]['number']);
+        $this->assertSame([['TX', 'L-31']], array_map(fn ($l) => [$l['state'], $l['number']], $data['licenses']));
+        $feed = collect($this->asConsole($harbor, 'GET', '/v1/console/feed')->json('items'));
+        $this->assertTrue($feed->contains(fn ($i) => $i['type'] === 'license.changed' && ($i['data']['number'] ?? null) === 'L-31'));
+        $this->assertTrue($feed->contains(fn ($i) => $i['type'] === 'certificate.changed' && $i['data']['number'] === 'CERT-502'));
+
+        // Unshared: gone from the read; the feed tells the employer only its ID, and no longer shows the number.
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            $ev('g8', 'license.changed', '2026-12-14T11:00:00Z', ['lms_license_id' => 31, 'state' => 'TX', 'number' => 'L-31', 'is_home' => true, 'shared' => false]),
+        ]])->assertOk();
+        $this->assertSame([], $student()['licenses']);
+        $feed = collect($this->asConsole($harbor, 'GET', '/v1/console/feed')->json('items'))->where('type', 'license.changed');
+        $this->assertNotEmpty($feed);
+        $this->assertTrue($feed->every(fn ($i) => $i['data'] == ['lms_license_id' => 31, 'withdrawn' => true]), 'only withdrawals, with no number');
+
+        // A company with no tie to the student sees none of it.
+        Company::create(['company_id' => 'OTHER', 'name' => 'Other Co']);
+        $other = $this->console('Other only', [['company_id' => 'OTHER']]);
+        $this->asConsole($other, 'GET', "/v1/console/students/{$id}")->assertNotFound();
+    }
 }
