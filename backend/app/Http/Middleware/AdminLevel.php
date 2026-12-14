@@ -21,7 +21,7 @@ class AdminLevel
         'reports' => ['reports', 'sun.reports'], 'exports' => ['exports', 'sun.reports'],
         'schools' => ['schools', 'sun.schools'], 'consoles' => ['consoles', 'sun.consoles'], 'satellites' => ['satellites', 'sun.satellites'],
         'enrollments' => ['enrollments', 'sun.enrollments'], 'reviews' => ['reviews', 'sun.enrollments'], 'invitations' => ['invitations', 'sun.enrollments'],
-        'companies' => ['companies', 'sun.companies'],
+        'companies' => ['companies', 'sun.companies'], 'hubs' => ['hubs', 'sun.hubs'],
         'alerts' => ['alerts', 'sun.alerts'], 'people' => ['people', 'sun.students'],
         'audit' => ['audit', 'sun.audit'], 'levels' => ['levels', 'sun.levels'],
         'instructors' => ['instructors', 'field.instructors'], 'clients' => ['clients', 'field.clients'],

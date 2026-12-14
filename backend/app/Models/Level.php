@@ -28,6 +28,7 @@ class Level extends Model
         'sun.reports' => ['Reports and exports', false],
         'sun.enrollments' => ['Enrollments, invitations and groups, reports to review', false],
         'sun.companies' => ['Company codes (Change = map a code to a company)', true],
+        'sun.hubs' => ['Range hubs by company code (Change = keep any list, and RETAIL)', true],
         'sun.schools' => ['Schools and school keys', true],
         'sun.consoles' => ['Consoles, console keys and scopes', true],
         'sun.satellites' => ['Sun and satellites (heartbeat)', true],
@@ -48,6 +49,7 @@ class Level extends Model
         'console.invitations' => 'Write invitations',
         'console.seats' => 'Issue and revoke seats',
         'console.links' => 'Link companies',
+        'console.hubs' => 'Keep range hubs',
     ];
 
     /** Every task a level can hold. */

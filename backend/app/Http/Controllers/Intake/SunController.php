@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Intake;
 
+use App\Models\Hub;
 use App\Models\Setting;
 use App\Services\Enroll\EnrollmentIntake;
+use App\Services\Field\FieldHubs;
 use App\Services\Field\PracticalIntake;
 use App\Services\Field\PracticalRules;
 use App\Services\Field\Results;
 use App\Services\Field\Upward;
+use App\Services\Hubs;
 use App\Services\Relay\Handup;
 use App\Services\Relay\SatelliteIntake;
 use App\Support\DmzKind;
@@ -51,12 +54,23 @@ class SunController
                 'answers.*.recorded_at' => ['nullable', 'date'],
                 'answers.*.certificate_issued' => ['boolean'],
                 'answers.*.reason' => ['nullable', 'string', 'max:500'],
+                // Round 10 (decision 133): the hubs, as they change.
+                'hubs' => ['array', 'max:500'],
+                'hubs.*.hub_id' => ['required', 'string', 'max:40'],
+                'hubs.*.company_code' => ['required', 'string', 'max:10'],
+                'hubs.*.name' => ['required', 'string', 'max:120'],
+                'hubs.*.kind' => ['nullable', 'in:local,remote'],
+                'hubs.*.address' => ['nullable', 'string', 'max:2000'],
+                'hubs.*.town' => ['nullable', 'string', 'max:120'],
+                'hubs.*.status' => ['required', 'in:active,removed'],
             ] + PracticalRules::enrollment('items.*.')
               // An enrollment whose student hasn't chosen yet comes with no preferences (found in the stage 6 test).
               + collect(PracticalRules::preferences('items.*.preferences.'))->except('items.*.preferences.lms_enrollment_id')
                   ->map(fn ($rules) => array_map(fn ($r) => $r === 'required' ? 'required_with:items.*.preferences' : $r, $rules))->all());
             $up = app(Upward::class);
+            $hubs = FieldHubs::fromSun($data['hubs'] ?? []);
             $out = app(PracticalIntake::class)->apply($data['items']);
+            $out['hubs'] = $hubs;
             $out['acked'] = $up->acks($data['acks'] ?? []);
             $out['answered'] = $up->answers($data['answers'] ?? []);
 
@@ -67,7 +81,7 @@ class SunController
             'format_version' => ['required', 'in:1'],
             'items' => ['present', 'array', 'max:500'],
             // Round 5: invitation, group_link; round 6: company_link (found missing in the round 6 live test: one refused kind stopped every push).
-            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report,invitation,group_link,company_link,level,practical_result'],
+            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report,invitation,group_link,company_link,level,practical_result,hub'],
             // 2026-12-13: practical results for consoles.
             'items.*.result_id' => ['required_if:items.*.kind,practical_result', 'uuid'],
             'items.*.lms_enrollment_id' => ['required_if:items.*.kind,practical_result', 'integer'],
@@ -75,7 +89,7 @@ class SunController
             'items.*.files' => ['nullable', 'array'],
             'items.*.dmz_id' => ['required_if:items.*.kind,student,purge', 'string', 'max:30'],
             'items.*.school' => ['required_if:items.*.kind,event,question,catalog,group_link,practical_result', 'nullable', 'array'],
-            'items.*.data' => ['required_if:items.*.kind,catalog,invitation,company_link,level', 'array'],
+            'items.*.data' => ['required_if:items.*.kind,catalog,invitation,company_link,level,hub', 'array'],
             'items.*.receipt' => ['required_if:items.*.kind,enrollment_update', 'string', 'max:40'],
             'items.*.status' => ['required_if:items.*.kind,enrollment_update,report', 'string', 'max:20'],
             'items.*.lines' => ['array'],
@@ -83,6 +97,8 @@ class SunController
             'meta' => ['nullable', 'array'],
             'meta.push_seconds' => ['nullable', 'integer', 'min:1'],
             'meta.schools' => ['nullable', 'array'],
+            'meta.company_codes' => ['nullable', 'array'],
+            'meta.company_codes.*' => ['string', 'max:10'],
             'items.*.school.uid' => ['string', 'max:26'],
             'items.*.school.name' => ['string', 'max:255'],
             'items.*.first_name' => ['required_if:items.*.kind,student', 'string', 'max:255'],
@@ -103,6 +119,13 @@ class SunController
         // The Sun tells its cycles, so platforms are told when to look again (decision 78).
         if ($meta = $request->input('meta')) {
             Setting::put(EnrollmentIntake::CYCLES, ['push_seconds' => (int) ($meta['push_seconds'] ?? 60), 'schools' => (array) ($meta['schools'] ?? [])]);
+            // Round 10: the codes the Sun designates this satellite to (its consoles keep those hub lists).
+            if (array_key_exists('company_codes', $meta)) {
+                $codes = is_array($meta['company_codes']) ? array_values(array_filter(array_map(fn ($c) => Hubs::code(is_string($c) ? $c : null), $meta['company_codes']), fn ($c) => $c && $c !== Hub::RETAIL)) : null;
+                if ($codes !== Hubs::designation()) {
+                    Setting::put(Hubs::DESIGNATION, $codes);
+                }
+            }
         }
 
         // The answer hands up what waits here for the Sun (round 3 stages 3, 7).

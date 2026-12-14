@@ -7,6 +7,7 @@ use App\Models\ReportEvent;
 use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Enroll\Invitations;
+use App\Services\Hubs;
 
 /**
  * On a satellite: what its answer to the Sun's push hands up (round 3,
@@ -49,6 +50,8 @@ class Handup
             'invitations' => Invitations::handup(),
             // Round 6: company links written here, until the Sun sends them back.
             'company_links' => CompanyLinks::handup(),
+            // Round 10: range hubs kept here by consoles, until the Sun sends them back.
+            'hubs' => Hubs::handup(),
             // Satellites pass their messages to the Sun; only the Sun reports (user, 2026-12-10).
             'alerts' => BacklogAlerts::handup(),
         ];

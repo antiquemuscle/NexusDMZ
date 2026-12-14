@@ -309,3 +309,38 @@ SHA-256). Only files of this school's items.
 - Answers on results go back down to the instructor DMZ on the Sun's next
   push, where the instructor and the kiosk see them (instructor API 4.7).
 - Answer: `accepted` and the `unknown` uids.
+
+## Range hubs (round 10, 2026-12-13)
+
+**`GET /v1/practical/hubs[?hash=]`** (school-signed, the Sun): every
+company code's active hubs, and RETAIL. With the `hash` of the last answer
+and nothing changed: `{"format_version":"1","hash":"…","unchanged":true}`.
+
+```json
+{ "format_version": "1", "unchanged": false, "hash": "…",
+  "lists": { "LNS": [ { "hub_id": "hub_01…", "name": "DFW Local", "town": "Dallas", "kind": "local", "address": "…" } ] },
+  "retail": [ { "hub_id": "hub_01…", "name": "Eagle Gun Range", "town": "Lewisville", "kind": "local", "address": null } ] }
+```
+
+NexusLMS offers the list of the enrollment's code (the first 3 letters of
+its EAN), or RETAIL when it has none or the code has no list.
+
+**Practical enrollments and choices.** `PUT /v1/practical/enrollments`
+takes `company_code` (3 letters, or null for RETAIL); dispatch keeps each
+class to one code and seats a student only at hubs of their code or
+RETAIL. `PUT /v1/practical/preferences` takes `hubs`: the chosen hub IDs in
+the order of `locations`. Choices from a school's own list (no hub IDs) are
+still matched by name to the instructor DMZ's local locations. A `class_set`
+notice back to NexusLMS carries `hub_id`.
+
+**Instructor DMZ.** The Sun's batch carries `hubs` (every hub changed since
+the last push, with `status`); they become the DMZ's locations (Admin →
+Locations shows hub, company code and type; they can't be added or renamed
+there). A removed hub is no longer used for new classes.
+
+**Satellites.** The Sun's batch `meta.company_codes` designates the
+satellite; its `hub` items carry the lists of those codes and RETAIL; the
+satellite's answer hands up `hubs` changed there. Students go to a
+designated satellite when they hold an enrollment with one of its codes,
+or one with no code (RETAIL).
+

@@ -29,6 +29,9 @@ class ReadController extends ConsoleController
         return $this->ok([
             'console' => $console->name,
             'manages_access' => $console->manages_access,
+            // Round 10: whether this console may keep range hubs, and the codes this DMZ is designated to.
+            'hubs' => (bool) $console->hubs,
+            'hub_lists' => HubController::where(),
             'scopes' => $access->scopes->load('school')->map(fn ($s) => [
                 'school' => $s->school ? ['uid' => $s->school->uid, 'name' => $s->school->name] : null,
                 'company_id' => $s->company_id,
@@ -271,6 +274,7 @@ class ReadController extends ConsoleController
             'invitations' => $rule->allows('console.invitations'),
             'seats' => $rule->allows('console.seats'),
             'links' => $rule->allows('console.links'),
+            'hubs' => $rule->allows('console.hubs'),
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

@@ -13,6 +13,7 @@ use App\Models\FieldClientKey;
 use App\Models\FieldLocation;
 use App\Models\FieldSession;
 use App\Models\Group;
+use App\Models\Hub;
 use App\Models\Instructor;
 use App\Models\Level;
 use App\Models\Person;
@@ -28,10 +29,12 @@ use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Feed;
 use App\Services\Field\Dispatch;
+use App\Services\Hubs;
 use App\Services\Keys;
 use App\Services\Purge;
 use App\Services\Relay\Heartbeat;
 use App\Services\Relay\SunPush;
+use App\Services\Seats;
 use App\Support\DmzKind;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -387,6 +390,34 @@ Artisan::command('dmz:satellite:companies {name} {companies* : company IDs, or "
     $this->info($n ? "{$name}: ".($value === null ? 'every company' : 'only '.implode(', ', $value)).'. Students already sent stay until purged.' : "No satellite named {$name}.");
 })->purpose('On the Sun: limit a satellite to companies (round 3 stage 9)');
 
+Artisan::command('dmz:satellite:codes {name} {codes* : 3-letter company codes, or "none"}', function (string $name, array $codes) {
+    $value = null;
+    if ($codes !== ['none']) {
+        $value = [];
+        foreach ($codes as $c) {
+            $code = Hubs::code($c);
+            if (! $code || $code === Hub::RETAIL) {
+                $this->error("{$c} is not a company code (3 letters; RETAIL is every satellite's already).");
+
+                return 1;
+            }
+            $value[] = $code;
+        }
+        $value = array_values(array_unique($value));
+    }
+    $s = Satellite::where('name', $name)->where('kind', 'satellite')->first();
+    if (! $s) {
+        $this->error("No satellite named {$name}.");
+
+        return 1;
+    }
+    $s->update(['company_codes' => $value]);
+    AuditEntry::record('satellite_codes', "satellite {$name}", ['company_codes' => $value]);
+    $this->info($value === null
+        ? "{$name} is designated to no code: it gets every student, and its consoles keep no hub list."
+        : "{$name} is designated to ".implode(', ', $value).': it gets their students and every RETAIL student, and its consoles keep those hub lists. Students already sent stay until purged.');
+})->purpose('On the Sun: designate a satellite to company codes (round 10, decisions 127, 138)');
+
 Artisan::command('dmz:never-change {keys?* : profile field keys; none = show the list} {--clear}', function (array $keys = []) {
     if ($this->option('clear')) {
         $keys = [];
@@ -474,6 +505,38 @@ Artisan::command('dmz:console:links {console : name or id} {--off}', function (s
     AuditEntry::record('console_links', "console {$c->name}", ['links' => $c->links]);
     $this->info($c->links ? "{$c->name} may link companies to students and groups, for its users whose access rule allows links." : "{$c->name} may no longer link companies.");
 })->purpose('Let a console link companies to students and groups (round 6, decision 106)');
+
+Artisan::command('dmz:console:hubs {console : name or id} {--off}', function (string $console) {
+    $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
+    $c->update(['hubs' => ! $this->option('off')]);
+    AuditEntry::record('console_hubs', "console {$c->name}", ['hubs' => $c->hubs]);
+    $this->info($c->hubs
+        ? "{$c->name} may keep the range hubs of this satellite's company codes, for its users whose access rule allows hubs."
+        : "{$c->name} may no longer keep range hubs.");
+})->purpose('Let a console keep range hubs (round 10, decision 138)');
+
+Artisan::command('dmz:hub:add {code : 3 letters, or RETAIL} {facility} {town} {--kind=local : local or remote} {--address=} {--msa=} {--by=the DMZ administrator}', function (string $code, string $facility, string $town) {
+    // Round 10: enter a list at the Sun (e.g. RETAIL, or a company's first list for testing). Same rules as Admin → Range hubs.
+    if (! Seats::isSun()) {
+        $this->error("On a satellite, the company's console keeps its list.");
+
+        return 1;
+    }
+    $code = Hubs::code($code);
+    $kind = (string) $this->option('kind');
+    if (! $code || ! in_array($kind, Hub::KINDS, true) || mb_strlen(trim($facility)) < 2 || mb_strlen(trim($town)) < 2) {
+        $this->error('A code is 3 letters or RETAIL; kind is local or remote; facility and town are at least 2 characters.');
+
+        return 1;
+    }
+    if (Hubs::nameTaken($code, $facility, $town)) {
+        $this->line("Already on the {$code} list: {$facility}, {$town}.");
+
+        return 0;
+    }
+    $hub = app(Hubs::class)->create($code, ['name' => $facility, 'town' => $town, 'kind' => $kind, 'address' => $this->option('address'), 'msa_reference' => $this->option('msa')], (string) $this->option('by'));
+    $this->info("{$hub->uid}  {$code}  {$hub->name}, {$hub->town} ({$hub->kind})");
+})->purpose('Add a range hub to a list at the Sun (round 10)');
 
 Artisan::command('dmz:console:invites {console : name or id} {--off}', function (string $console) {
     $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();

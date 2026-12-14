@@ -19,6 +19,7 @@ use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Invitations;
 use App\Services\Enroll\RequestUpdate;
 use App\Services\Feed;
+use App\Services\Hubs;
 use App\Services\Purge;
 use App\Support\Normalize;
 use Illuminate\Support\Carbon;
@@ -52,6 +53,7 @@ class SatelliteIntake
                     'catalog' => $this->catalogs->store($this->school($item['school']), $item['data']),
                     'enrollment_update' => RequestUpdate::apply($item),
                     'company_link' => CompanyLinks::fromSun($item['data']),
+                    'hub' => Hubs::fromSun($item['data']),
                     'level' => Level::fromSun($item['data']),
                     'report' => $this->report($item),
                     'invitation' => $this->invitations->fromSun($item['data']),

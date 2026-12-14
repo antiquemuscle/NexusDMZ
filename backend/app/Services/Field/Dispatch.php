@@ -10,6 +10,7 @@ use App\Models\FieldLocation;
 use App\Models\FieldOffer;
 use App\Models\FieldOfferStudent;
 use App\Models\FieldOutbox;
+use App\Models\Hub;
 use App\Models\Instructor;
 use App\Models\PracticalEnrollment;
 use Illuminate\Support\Collection;
@@ -60,7 +61,8 @@ class Dispatch
             FieldOffer::where('status', 'proposed')->update(['status' => 'cancelled']);
             $offers = $students = 0;
             $noLocation = [];
-            $cohorts = $this->waiting()->groupBy(fn (PracticalEnrollment $p) => implode('|', [$p->school_uid, $p->course['id'] ?? 0, $p->preferences['preferred_date']]));
+            // Round 10: a class never mixes companies (a hub is approved by one company's MSA).
+            $cohorts = $this->waiting()->groupBy(fn (PracticalEnrollment $p) => implode('|', [$p->school_uid, $p->course['id'] ?? 0, $p->preferences['preferred_date'], $p->company_code ?: Hub::RETAIL]));
             foreach ($cohorts as $cohort) {
                 $location = $this->bestFit($cohort);
                 if (! $location) {
@@ -90,28 +92,57 @@ class Dispatch
     private function bestFit(Collection $cohort): ?FieldLocation
     {
         $points = $firsts = [];
-        $known = FieldLocation::where('active', true)->get()->keyBy(fn ($l) => mb_strtolower($l->name));
+        $known = FieldLocation::where('active', true)->get()->keyBy('id');
         foreach ($cohort as $p) {
-            foreach (array_values($p->preferences['locations'] ?? []) as $rank => $name) {
-                $loc = $known->get(mb_strtolower(trim($name)));
-                if ($loc) {
-                    $points[$loc->id] = ($points[$loc->id] ?? 0) + ($rank === 0 ? 3 : 1);
-                    $firsts[$loc->id] = ($firsts[$loc->id] ?? 0) + ($rank === 0 ? 1 : 0);
-                }
+            foreach ($this->choices($p, $known) as $rank => $id) {
+                $points[$id] = ($points[$id] ?? 0) + ($rank === 0 ? 3 : 1);
+                $firsts[$id] = ($firsts[$id] ?? 0) + ($rank === 0 ? 1 : 0);
             }
         }
         if (! $points) {
             return null;
         }
-        $best = collect($points)->keys()->sortBy(fn ($id) => [-$points[$id], -($firsts[$id] ?? 0), $known->firstWhere('id', $id)->name])->first();
+        $best = collect($points)->keys()->sortBy(fn ($id) => [-$points[$id], -($firsts[$id] ?? 0), $known[$id]->name])->first();
 
-        return $known->firstWhere('id', $best);
+        return $known[$best];
+    }
+
+    /**
+     * The student's choices as active location ids, in their order. Round 10
+     * (decisions 132-133): a choice is a hub id, taken only from the hubs of
+     * the student's company code or RETAIL (the default list). A choice made
+     * before hubs (names only) still matches a local location by name.
+     *
+     * @param  Collection<int, FieldLocation>  $known  active locations by id
+     * @return list<int>
+     */
+    private function choices(PracticalEnrollment $p, Collection $known): array
+    {
+        $uids = array_values(array_filter((array) ($p->preferences['hubs'] ?? []), 'is_string'));
+        $ids = [];
+        if ($uids !== []) {
+            $code = $p->company_code ?: Hub::RETAIL;
+            $byUid = $known->filter(fn (FieldLocation $l) => $l->uid !== null && in_array($l->company_code, [$code, Hub::RETAIL], true))->keyBy('uid');
+            foreach ($uids as $uid) {
+                if ($loc = $byUid->get($uid)) {
+                    $ids[] = $loc->id;
+                }
+            }
+        } else {
+            $byName = $known->whereNull('uid')->keyBy(fn (FieldLocation $l) => mb_strtolower($l->name));
+            foreach (array_values((array) ($p->preferences['locations'] ?? [])) as $name) {
+                if (is_string($name) && ($loc = $byName->get(mb_strtolower(trim($name))))) {
+                    $ids[] = $loc->id;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function fit(PracticalEnrollment $p, FieldLocation $location): string
     {
-        $names = array_map(fn ($n) => mb_strtolower(trim($n)), array_values($p->preferences['locations'] ?? []));
-        $rank = array_search(mb_strtolower($location->name), $names, true);
+        $rank = array_search($location->id, $this->choices($p, FieldLocation::where('active', true)->get()->keyBy('id')), true);
 
         return $rank === 0 ? 'EXACT_DATE_LOC1' : ($rank === false ? 'BEST_FIT_DATE_CONSOLIDATED' : 'EXACT_DATE_BACKUP_LOC');
     }
@@ -130,6 +161,7 @@ class Dispatch
     {
         return [
             'offer_id' => $o->uid, 'session_date' => $o->session_date->toDateString(), 'location' => $o->location->name,
+            'hub_id' => $o->location->uid, 'company_code' => $o->location->company_code,
             'school' => ['id' => $o->school_uid, 'name' => $o->school_name], 'course' => ['id' => $o->course_id, 'title' => $o->course_title],
             'students' => $o->students->map(fn (FieldOfferStudent $s) => [
                 'name' => trim(($s->enrollment->student['first_name'] ?? '').' '.mb_substr($s->enrollment->student['last_name'] ?? '', 0, 1).'.'),
@@ -164,7 +196,7 @@ class Dispatch
                     $any = true;
                     FieldOutbox::create(['kind' => 'class_set', 'practical_enrollment_id' => $s->practical_enrollment_id, 'payload' => [
                         'school_uid' => $s->enrollment->school_uid, 'lms_enrollment_id' => $s->enrollment->lms_enrollment_id,
-                        'session_date' => $offer->session_date->toDateString(), 'location' => $offer->location->name,
+                        'session_date' => $offer->session_date->toDateString(), 'location' => $offer->location->name, 'hub_id' => $offer->location->uid,
                     ]]);
                 }
                 $students[] = ['position' => $pos, 'status' => ! $out['claimed'] ? 'refused' : ($out['refused'] ? 'partly_claimed' : 'claimed')]

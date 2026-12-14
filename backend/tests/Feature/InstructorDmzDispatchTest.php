@@ -120,8 +120,9 @@ class InstructorDmzDispatchTest extends TestCase
     {
         $ops = User::create(['name' => 'Ops', 'email' => 'ops@example.com', 'password' => Hash::make('x'), 'level' => 'OPS']);
         $i = Instructor::create(['name' => 'Sam Instructor', 'email' => 'sam@example.com', 'type' => 'internal']);
-        $this->actingAs($ops)->post('/admin/locations', ['name' => 'San Antonio'])->assertSessionHas('status');
-        $this->post('/admin/locations', ['name' => 'san antonio'])->assertSessionHasErrors('name');
+        // Round 10: hubs come from the Sun; a local location is no longer added on the page.
+        $this->actingAs($ops)->post('/admin/locations', ['name' => 'San Antonio'])->assertStatus(409);
+        FieldLocation::create(['name' => 'San Antonio']);
         $dfw = FieldLocation::byName('DFW Local');
         $this->post("/admin/instructors/{$i->id}/locations", ['locations' => [$dfw->id]])->assertSessionHas('status');
         $this->assertSame(['DFW Local'], $i->locations()->pluck('name')->all());

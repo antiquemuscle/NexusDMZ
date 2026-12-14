@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DispatchController;
 use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\Admin\FieldClientController;
+use App\Http\Controllers\Admin\HubController;
 use App\Http\Controllers\Admin\InstructorController;
 use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\LoginController;
@@ -84,6 +85,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/companies', [CompanyCodeController::class, 'index'])->name('companies');
         Route::post('/companies', [CompanyCodeController::class, 'store']);
         Route::post('/companies/{code}/remove', [CompanyCodeController::class, 'remove'])->where('code', '[A-Za-z]{3}');
+        // Round 10: range hubs by company code (intent/32 decisions 126-140).
+        Route::get('/hubs', [HubController::class, 'index'])->name('hubs');
+        Route::post('/hubs', [HubController::class, 'store']);
+        Route::post('/hubs/{uid}', [HubController::class, 'update'])->where('uid', 'hub_[0-9a-z]{26}');
+        Route::post('/hubs/{uid}/remove', [HubController::class, 'remove'])->where('uid', 'hub_[0-9a-z]{26}');
         Route::get('/alerts', [AlertController::class, 'index'])->name('alerts');
         Route::get('/alerts/{uid}', [AlertController::class, 'show'])->name('alerts.show');
         Route::post('/alerts/{uid}', [AlertController::class, 'answer']);

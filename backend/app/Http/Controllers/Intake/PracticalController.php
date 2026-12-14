@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Intake;
 use App\Models\School;
 use App\Services\Field\PracticalRules;
 use App\Services\Field\PracticalStore;
+use App\Services\Hubs;
 use App\Services\Relay\PracticalRelay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -44,6 +45,21 @@ class PracticalController
         }
 
         return response()->json(['format_version' => '1', 'results' => $results]);
+    }
+
+    /**
+     * Round 10 (intent/32 decision 132): every company code's hub list and
+     * the RETAIL list, for the "When and where" choice. With ?hash= the
+     * hash NexusLMS last took, an unchanged answer is just that.
+     */
+    public function hubs(Request $request)
+    {
+        $lists = Hubs::lists();
+        if ($request->query('hash') === $lists['hash']) {
+            return response()->json(['format_version' => '1', 'hash' => $lists['hash'], 'unchanged' => true]);
+        }
+
+        return response()->json(['format_version' => '1', 'unchanged' => false] + $lists);
     }
 
     /** Stage 6: results and class notices waiting for this school (NexusLMS calls; the Sun never calls in). */

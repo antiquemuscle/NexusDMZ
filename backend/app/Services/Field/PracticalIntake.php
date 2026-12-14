@@ -23,9 +23,9 @@ class PracticalIntake
 
                 continue;
             }
-            $data = ['school_name' => $item['school']['name'], 'code' => $e['code'], 'status' => $e['status'], 'customer_id' => $e['customer_id'],
+            $data = ['school_name' => $item['school']['name'], 'code' => $e['code'], 'status' => $e['status'], 'customer_id' => $e['customer_id'], 'company_code' => $e['company_code'] ?? null,
                 'student' => $e['student'], 'course' => $e['course'], 'lessons' => $e['lessons'],
-                'bundle_hash' => hash('sha256', json_encode([$e['status'], $e['customer_id'], $e['student'], $e['course'], $e['lessons'], $e['code']])),
+                'bundle_hash' => hash('sha256', json_encode([$e['status'], $e['customer_id'], $e['student'], $e['course'], $e['lessons'], $e['code'], $e['company_code'] ?? null])),
                 'preferences' => isset($item['preferences']) ? PracticalRules::cleanPreferences($item['preferences']) : null,
                 'lms_updated_at' => $item['lms_updated_at'] ?? null, 'seq' => (int) $item['seq']];
             // A code moved from another enrollment (rare): the newer one keeps it.

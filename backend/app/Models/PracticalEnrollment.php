@@ -27,7 +27,7 @@ class PracticalEnrollment extends Model
             'kind' => 'practical_enrollment', 'seq' => $this->seq,
             'school' => ['uid' => $this->school_uid, 'name' => $this->school_name],
             'lms_enrollment_id' => $this->lms_enrollment_id, 'code' => $this->code, 'status' => $this->status,
-            'customer_id' => $this->customer_id, 'student' => $this->student, 'course' => $this->course,
+            'customer_id' => $this->customer_id, 'company_code' => $this->company_code, 'student' => $this->student, 'course' => $this->course,
             'lessons' => $this->lessons, 'preferences' => $this->preferences,
             'lms_updated_at' => $this->lms_updated_at?->toIso8601ZuluString(),
         ];

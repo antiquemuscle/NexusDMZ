@@ -55,6 +55,9 @@
     @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['companies'][1]))
     <a href="{{ route('admin.companies') }}" class="{{ request()->routeIs('admin.companies') ? 'on' : '' }}">Company codes</a>
     @endif
+    @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['hubs'][1]))
+    <a href="{{ route('admin.hubs') }}" class="{{ request()->routeIs('admin.hubs') ? 'on' : '' }}">Range hubs</a>
+    @endif
     @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['reviews'][1]))
     <a href="{{ route('admin.reviews') }}" class="{{ request()->routeIs('admin.reviews') ? 'on' : '' }}">Reports to review</a>
     @endif

@@ -47,11 +47,13 @@ class DispatchController
 
     public function locations()
     {
-        return view('admin.locations', ['locations' => FieldLocation::withCount('instructors')->orderBy('name')->get()]);
+        return view('admin.locations', ['locations' => FieldLocation::withCount('instructors')->orderByRaw('uid is null')->orderBy('company_code')->orderBy('name')->get()]);
     }
 
     public function addLocation(Request $request)
     {
+        // Round 10: hubs come from the Sun; adding a local location is kept for the command line only.
+        abort(409, 'Hubs come from the Sun: each company keeps its list through its LEXaiNOVA console.');
         $data = $request->validate(['name' => ['required', 'string', 'max:120']]);
         if (FieldLocation::byName($data['name'])) {
             return back()->withErrors(['name' => 'That location is already on the list.']);
@@ -65,6 +67,7 @@ class DispatchController
     public function updateLocation(Request $request, FieldLocation $location)
     {
         $data = $request->validate(['active' => ['required', 'boolean']]);
+        abort_if($location->uid !== null, 409, 'A hub is kept by its company through the Sun.');
         $location->update(['active' => (bool) $data['active']]);
         AuditEntry::record($location->active ? 'location_restored' : 'location_retired', "location {$location->name}");
 

@@ -20,6 +20,8 @@ final class PracticalRules
             "{$p}code" => ['required', 'string', 'regex:/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/'],
             "{$p}status" => ['required', 'in:open,closed,withdrawn'],
             "{$p}customer_id" => ['nullable', 'string', 'max:64'],
+            // Round 10 (decision 133): the enrollment's company code, the first 3 letters of its EAN; none = RETAIL.
+            "{$p}company_code" => ['nullable', 'string', 'regex:/^[A-Za-z]{3}$/'],
             "{$p}student" => ['required', 'array'],
             "{$p}student.first_name" => ['required', 'string', 'max:255'],
             "{$p}student.last_name" => ['required', 'string', 'max:255'],
@@ -58,6 +60,9 @@ final class PracticalRules
             "{$p}alternate_date" => ['nullable', 'date_format:Y-m-d'],
             "{$p}locations" => ['array', 'max:20'],
             "{$p}locations.*" => ['string', 'max:120'],
+            // Round 10: the chosen hubs, in the same order as their names.
+            "{$p}hubs" => ['array', 'max:20'],
+            "{$p}hubs.*" => ['string', 'max:40'],
             "{$p}entered_by" => ['required', 'in:student,staff'],
             "{$p}updated_at" => ['nullable', 'date'],
         ];
@@ -69,6 +74,7 @@ final class PracticalRules
         return [
             'lms_enrollment_id' => (int) $e['lms_enrollment_id'], 'code' => $e['code'], 'status' => $e['status'],
             'customer_id' => $e['customer_id'] ?? null,
+            'company_code' => isset($e['company_code']) ? strtoupper($e['company_code']) : null,
             'student' => ['first_name' => $e['student']['first_name'], 'last_name' => $e['student']['last_name'], 'email' => $e['student']['email'] ?? null],
             'course' => ['id' => (int) $e['course']['id'], 'title' => $e['course']['title']],
             'lessons' => array_map(fn ($l) => [
@@ -88,7 +94,7 @@ final class PracticalRules
     {
         return [
             'preferred_date' => $p['preferred_date'] ?? null, 'alternate_date' => $p['alternate_date'] ?? null,
-            'locations' => array_values($p['locations'] ?? []), 'entered_by' => $p['entered_by'], 'updated_at' => $p['updated_at'] ?? null,
+            'locations' => array_values($p['locations'] ?? []), 'hubs' => array_values($p['hubs'] ?? []), 'entered_by' => $p['entered_by'], 'updated_at' => $p['updated_at'] ?? null,
         ];
     }
 }

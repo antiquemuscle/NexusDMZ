@@ -23,7 +23,7 @@ class InstructorController
             ->with('locations')->orderBy('name')->paginate(50)->withQueryString();
 
         return view('admin.instructors', ['instructors' => $instructors, 'q' => $q,
-            'locations' => FieldLocation::where('active', true)->orderBy('name')->get(),
+            'locations' => FieldLocation::where('active', true)->orderBy('company_code')->orderBy('name')->get(),
             'canDispatch' => $request->user()->allows('field.dispatch.change')]);
     }
 

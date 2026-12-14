@@ -710,6 +710,60 @@ the Sun (about a minute), so every DMZ shows the same company. Seats stay
 aisa, a console seat request on a satellite came back applied in about 90
 seconds. See `sun.md` for the hand-up.
 
+## Range hubs (round 10, 2026-12-13)
+
+The places a company approved (by MSA) for live range practicals, kept per
+**company code** (the first 3 letters of the EAN; intent/32 decisions
+126-140). The full guide for the console team is
+`docs/range-hubs-console-handoff-2026-12.md`.
+
+- A company's list lives in **its satellite**. The DMZ administrator
+  designates each satellite to its code(s) (`dmz:satellite:codes`), and a
+  console there may write only those codes. The **RETAIL** list (the
+  default, for students with no code and for a code with no list) is kept
+  at the Sun by the DMZ administrator (Admin → Range hubs).
+- The DMZ administrator allows a console (`dmz:console:hubs <console>`); the
+  console names a user whose access rule has `"hubs": true` (or a level
+  with the task `console.hubs`, "Keep range hubs").
+- `ping` adds `"hubs": true|false` (the console is allowed) and
+  `"hub_lists": {"sun": false, "company_codes": ["LNS"]}` (what this DMZ
+  keeps).
+
+| Call | Purpose |
+|---|---|
+| `GET /v1/console/hubs` | The hubs held here (`company_code`, `status=active\|removed`, paging `after`/`limit`, `next`). Each has `writable`. |
+| `GET /v1/console/hubs/{hub_id}` | One hub. |
+| `POST /v1/console/hubs?as=` | Add a hub: `201`. |
+| `PATCH /v1/console/hubs/{hub_id}?as=` | Change name, kind, address, MSA reference or note (never the code). |
+| `POST /v1/console/hubs/{hub_id}/remove?as=` | The company dropped it: `{"format_version":"1","reason":"…"}` (required). |
+
+```json
+{ "format_version": "1", "company_code": "LNS", "name": "Eagle Gun Range", "town": "Lewisville", "kind": "local",
+  "address": "100 Range Rd, Dallas TX", "msa_reference": "MSA-2027-01", "note": null }
+```
+
+A hub: `hub_id` (`hub_` + 26 characters, unique across the cluster),
+`company_code`, `name` (the facility, 2-120), `town` (required, 2-120;
+facility + town unique among a code's active hubs, case ignored; students
+see "Facility, Town"), `kind` (`local`|`remote`), `address`, `msa_reference`, `note`,
+`status`, `console`, `origin`, `created_by`, `changed_by`, `removed_by`,
+`removed_reason`, `removed_at`, `created_at`, `updated_at`.
+
+Errors: `hubs_not_allowed` (403), `as_required` (403), `code_not_designated`
+(403, with this DMZ's `company_codes`), `name_taken` (422), `hub_removed`
+(409, a removed hub can't be changed; add a new one), `invalid` (422),
+`not_found` (404). Audit: `hub_added`, `hub_changed`, `hub_removed`, and
+at the Sun `hub_refused` for a hub from a satellite not designated to its
+code.
+
+**Timing.** A change is handed up on the Sun's next push (about a minute),
+NexusLMS takes the lists on its next cycle, and the instructor DMZ on the
+Sun's next push to it. A dropped hub leaves every student choice not yet
+set as a class, with a quiet note on the course and no email (a choice is
+only a suggestion; the company decides). A class an instructor already set
+stays. The Sun's DMZ administrator can also enter a list with
+`dmz:hub:add <code> "<facility>" "<town>" [--kind=remote]`.
+
 ## Invitations: group, seat and parts (round 6)
 
 An invitation line may name the NexusLMS group whose seat the enrollment

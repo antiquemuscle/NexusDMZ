@@ -2,7 +2,7 @@
 @section('title', 'Dispatch')
 @section('content')
 <h1>Dispatch</h1>
-<p class="muted">Students are grouped first by course and preferred date, then placed at the location that fits the most of them (first choice 3 points, any other choice 1). Each group is offered to the instructors at that location; the first to claim it gets the class.</p>
+<p class="muted">Students are grouped first by course, preferred date and company code (a class never mixes companies), then placed at the location that fits the most of them (first choice 3 points, any other choice 1). Each group is offered to the instructors at that location; the first to claim it gets the class.</p>
 @unless ($ro)
 <form method="post" action="{{ route('admin.dispatch.group') }}">@csrf<button>Group waiting students</button> <span class="muted">Replaces the proposed classes not yet claimed; claimed classes are kept.</span></form>
 @endunless
@@ -14,7 +14,7 @@
     @forelse ($proposed as $o)
       <tr>
         <td>{{ $o->session_date->format('D j M Y') }}</td>
-        <td>{{ $o->location->name }}</td>
+        <td>{{ $o->location->label() }}</td>
         <td>{{ $o->course_title }}<br><span class="muted">{{ $o->school_name }}</span></td>
         <td>@foreach ($o->students as $s){{ $s->enrollment->studentName() }} <span class="pill {{ $s->fit === 'EXACT_DATE_LOC1' ? 'ok' : ($s->fit === 'EXACT_DATE_BACKUP_LOC' ? '' : 'warn') }}" title="{{ \App\Models\FieldOffer::FITS[$s->fit] }}">{{ $s->fit === 'EXACT_DATE_LOC1' ? '1st choice' : ($s->fit === 'EXACT_DATE_BACKUP_LOC' ? 'other choice' : 'not chosen') }}</span><br>@endforeach</td>
         <td>@if ($o->location->instructors->isEmpty())<span class="pill bad">none assigned</span>@else{{ $o->location->instructors->pluck('name')->implode(', ') }}@endif</td>
@@ -57,7 +57,7 @@
   <table>
     <tr><th>Date</th><th>Location</th><th>Course</th><th>Students</th><th>Instructor</th><th>Claimed</th></tr>
     @forelse ($claimed as $o)
-      <tr><td>{{ $o->session_date->format('D j M Y') }}</td><td>{{ $o->location->name }}</td><td>{{ $o->course_title }}</td><td class="num">{{ $o->students->count() }}</td>
+      <tr><td>{{ $o->session_date->format('D j M Y') }}</td><td>{{ $o->location->label() }}</td><td>{{ $o->course_title }}</td><td class="num">{{ $o->students->count() }}</td>
         <td>{{ $o->instructor?->name }}</td><td class="muted">{{ $o->claimed_at?->diffForHumans() }}</td></tr>
     @empty
       <tr><td colspan="6" class="muted">None yet.</td></tr>

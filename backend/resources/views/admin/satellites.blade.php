@@ -7,7 +7,7 @@
 <h2>Satellites this DMZ pushes to</h2>
 <div class="card">
   <table>
-    <tr><th>Satellite</th><th>Status</th><th>Schools</th><th>Companies</th><th>Pushed every</th><th>Still to send</th><th>Last good push</th><th>Heartbeat</th><th>Last error</th></tr>
+    <tr><th>Satellite</th><th>Status</th><th>Schools</th><th>Companies</th><th>Company codes</th><th>Pushed every</th><th>Still to send</th><th>Last good push</th><th>Heartbeat</th><th>Last error</th></tr>
     @forelse ($satellites as $row)
       @php($s = $row['satellite'])
       <tr>
@@ -15,6 +15,7 @@
         <td><span class="pill {{ $s->status === 'active' && ! $s->last_error ? 'ok' : 'bad' }}">{{ $s->last_error ? 'failing' : $s->status }}</span></td>
         <td>{{ $row['schools'] }}</td>
         <td>{{ $s->company_ids === null ? 'Every company' : implode(', ', $s->company_ids) }}</td>
+        <td>@if ($s->kind === 'instructor')<span class="muted">every hub</span>@else{{ $s->company_codes === null ? 'Not designated' : implode(', ', $s->company_codes) }}@endif</td>
         <td>{{ $s->push_seconds }} s</td>
         <td>@if ($s->kind === 'instructor'){{ $row['backlog']['practical'] }} practical enrollments @else{{ $row['backlog']['feed'] }} records, {{ $row['backlog']['questions'] }} question versions @endif</td>
         <td class="muted">{{ $s->last_ok_at?->diffForHumans() ?? 'never' }}</td>
@@ -23,7 +24,7 @@
         <td class="muted">{{ $s->last_error ? \Illuminate\Support\Str::limit($s->last_error, 120) : '' }}</td>
       </tr>
     @empty
-      <tr><td colspan="9" class="muted">None: this DMZ is not a Sun.</td></tr>
+      <tr><td colspan="10" class="muted">None: this DMZ is not a Sun.</td></tr>
     @endforelse
   </table>
 </div>
@@ -45,5 +46,5 @@
     @endforelse
   </table>
 </div>
-<p class="muted">Changes are made on the server: <code>dmz:sun:key:issue</code> on a satellite, then <code>dmz:satellite:add</code>, <code>dmz:satellite:schools</code>, <code>dmz:satellite:status</code>, <code>dmz:satellite:cycle</code>, <code>dmz:satellite:companies</code> and <code>dmz:satellite:list</code> on the Sun.</p>
+<p class="muted">Changes are made on the server: <code>dmz:sun:key:issue</code> on a satellite, then <code>dmz:satellite:add</code>, <code>dmz:satellite:schools</code>, <code>dmz:satellite:status</code>, <code>dmz:satellite:cycle</code>, <code>dmz:satellite:companies</code>, <code>dmz:satellite:codes</code> and <code>dmz:satellite:list</code> on the Sun.</p>
 @endsection

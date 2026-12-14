@@ -17,10 +17,10 @@
         <td>
           @if ($canDispatch && $locations->isNotEmpty())
           <form method="post" action="{{ route('admin.instructors.locations', $i) }}">@csrf
-            @foreach ($locations as $l)<label style="display:block;font-size:13px"><input type="checkbox" name="locations[]" value="{{ $l->id }}" @checked($i->locations->contains($l->id))> {{ $l->name }}</label>@endforeach
+            @foreach ($locations as $l)<label style="display:block;font-size:13px"><input type="checkbox" name="locations[]" value="{{ $l->id }}" @checked($i->locations->contains($l->id))> {{ $l->label() }}</label>@endforeach
             <button class="ghost" style="margin-top:4px">Save</button>
           </form>
-          @else{{ $i->locations->pluck('name')->implode(', ') ?: '—' }}@endif
+          @else{{ $i->locations->map->label()->implode(', ') ?: '—' }}@endif
         </td>
         <td>
           <span class="pill {{ $i->isActive() ? 'ok' : 'bad' }}">{{ $i->status }}</span>

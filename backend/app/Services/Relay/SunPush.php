@@ -6,6 +6,7 @@ use App\Models\Catalog;
 use App\Models\CompanyLink;
 use App\Models\Event;
 use App\Models\FeedItem;
+use App\Models\Hub;
 use App\Models\InboundRequest;
 use App\Models\Invitation;
 use App\Models\Level;
@@ -25,6 +26,7 @@ use App\Services\Enroll\Invitations;
 use App\Services\Enroll\Reports;
 use App\Services\Enroll\SunInbox;
 use App\Services\Feed;
+use App\Services\Hubs;
 use App\Support\Signature;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -51,7 +53,7 @@ class SunPush
 
     public const BATCH = 200;
 
-    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs, private Invitations $invitations, private CompanyLinks $links) {}
+    public function __construct(private SunInbox $inbox, private Reports $reports, private Catalogs $catalogs, private Invitations $invitations, private CompanyLinks $links, private Hubs $hubs) {}
 
     /** @return array{sent: int, error: ?string} */
     public function push(Satellite $satellite, int $maxBatches = 25): array
@@ -67,6 +69,7 @@ class SunPush
             $sent = 0;
             $this->schoolCache = []; // names may have changed since the last run
             $this->companyCache = [];
+            $this->codeCache = [];
             $schools = $satellite->schoolIds();
             for ($i = 0; $i < $maxBatches; $i++) {
                 [$items, $last] = $this->feedItems($satellite, $schools);
@@ -277,13 +280,19 @@ class SunPush
         $invitations = Invitation::where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
         // Round 6: company links for this satellite's schools and companies.
         $links = CompanyLink::with('school')->where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
+        // Round 10: range hubs for the codes this satellite is designated to, and RETAIL.
+        $hubs = Hub::where('seq', '>', $cursor)->orderBy('seq')->limit(self::BATCH)->get();
         // Only as far as every list is complete, so nothing is skipped.
         $cut = min(
             $inbound->count() === self::BATCH ? $inbound->last()->seq : PHP_INT_MAX,
             $reports->count() === self::BATCH ? $reports->last()->seq : PHP_INT_MAX,
             $invitations->count() === self::BATCH ? $invitations->last()->seq : PHP_INT_MAX,
             $links->count() === self::BATCH ? $links->last()->seq : PHP_INT_MAX,
+            $hubs->count() === self::BATCH ? $hubs->last()->seq : PHP_INT_MAX,
         );
+        $hubsLast = $hubs->last()?->seq;
+        $hubs = $hubs->concat(Hub::where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())
+            ->filter(fn (Hub $h) => $satellite->company_codes === null || $h->company_code === Hub::RETAIL || in_array($h->company_code, $satellite->company_codes, true));
         $linksLast = $links->last()?->seq;
         $links = $links->concat(CompanyLink::with('school')->where('seq', '<=', $cursor)->where('updated_at', '>', now()->subMinutes(2))->limit(self::BATCH)->get())
             ->filter(fn (CompanyLink $l) => ($schools === null || $l->school_id === null || in_array($l->school_id, $schools, true))
@@ -299,6 +308,7 @@ class SunPush
             ->concat($reports->map(fn ($r) => [$r->seq, ['kind' => 'report'] + Reports::data($r)]))
             ->concat($invitations->map(fn ($i) => [$i->seq, ['kind' => 'invitation', 'data' => Invitations::state($i)]]))
             ->concat($links->map(fn ($l) => [$l->seq, ['kind' => 'company_link', 'data' => CompanyLinks::state($l)]]))
+            ->concat($hubs->map(fn (Hub $h) => [$h->seq, ['kind' => 'hub', 'data' => Hubs::state($h)]]))
             ->filter(fn ($c) => $c[0] <= $cut)->sortBy(fn ($c) => $c[0])->values();
         foreach ($recent as $r) {
             $items[] = SunInbox::update($r);
@@ -314,6 +324,7 @@ class SunPush
             $cursor = max($cursor, (int) ($reports->last()?->seq ?? 0));
             $cursor = max($cursor, (int) ($invitationsLast ?? 0));
             $cursor = max($cursor, (int) ($linksLast ?? 0));
+            $cursor = max($cursor, (int) ($hubsLast ?? 0));
         }
 
         return [$items, $cursor, $hashes, $more];
@@ -327,11 +338,27 @@ class SunPush
     private function companyAllows(Satellite $satellite, ?string $dmzId): bool
     {
         $allowed = $satellite->company_ids;
-        if ($allowed === null) {
+        $codes = $satellite->company_codes;
+        if ($allowed === null && $codes === null) {
             return true;
         }
         if ($dmzId === null) {
             return false;
+        }
+        if ($codes !== null) {
+            /*
+             * Round 10 (decisions 127-128): a satellite designated to codes
+             * gets students with an enrollment under one of its codes, and
+             * every student with an enrollment under no code (RETAIL, seen
+             * there only when they agree).
+             */
+            $byCode = $this->codeCache[$dmzId] ??= DB::table('people')->where('dmz_id', $dmzId)
+                ->whereExists(fn ($e) => $e->selectRaw('1')->from('enrollments')->whereColumn('enrollments.person_id', 'people.id')
+                    ->where(fn ($w) => $w->whereIn('enrollments.company_code', $codes)->orWhereNull('enrollments.company_code')))
+                ->exists();
+            if ($byCode || $allowed === null) {
+                return $byCode;
+            }
         }
 
         return $this->companyCache[$dmzId] ??= DB::table('people')->where('dmz_id', $dmzId)
@@ -347,6 +374,9 @@ class SunPush
     /** @var array<string, bool> */
     private array $companyCache = [];
 
+    /** @var array<string, bool> */
+    private array $codeCache = [];
+
     /** The cycles a satellite passes on to platforms (decision 78). */
     private function meta(Satellite $satellite): array
     {
@@ -354,6 +384,8 @@ class SunPush
 
         return [
             'push_seconds' => (int) $satellite->push_seconds,
+            // Round 10: the codes the satellite is designated to (its consoles keep those hub lists).
+            'company_codes' => $satellite->company_codes,
             'schools' => School::when($schools !== null, fn ($q) => $q->whereIn('id', $schools))->get()
                 ->mapWithKeys(fn (School $s) => [$s->uid => (int) ($s->cycle_seconds ?: 60)])->all(),
         ];
@@ -386,6 +418,7 @@ class SunPush
         // Invitations first, so an order made from one finds it (round 5).
         $this->invitations->fromSatellite($satellite, (array) $response->json('invitations', []));
         $this->links->fromSatellite($satellite, (array) $response->json('company_links', []));
+        $this->hubs->fromSatellite($satellite, (array) $response->json('hubs', []));
         $this->inbox->collect($satellite, (array) $response->json('enrollments', []));
         $this->reports->applyFromSatellite((array) $response->json('report_events', []));
         app(BacklogAlerts::class)->fromSatellite($satellite, (array) $response->json('alerts', []));
@@ -412,16 +445,21 @@ class SunPush
             $rows = PracticalEnrollment::where('seq', '>', $satellite->practical_cursor)->orderBy('seq')->limit(self::BATCH)->get();
             $acks = $relay->acksFor($satellite);
             $answers = $relay->answersFor($satellite);
-            if ($i > 0 && $rows->isEmpty() && $acks === [] && $answers === []) {
+            // Round 10 (decision 133): every hub, as it changes; dispatch works within the student's code.
+            $hubs = Hub::where('seq', '>', $satellite->hub_cursor)->orderBy('seq')->limit(self::BATCH)->get();
+            if ($i > 0 && $rows->isEmpty() && $acks === [] && $answers === [] && $hubs->isEmpty()) {
                 break;
             }
             $items = $rows->filter(fn ($r) => $schools === null || in_array($r->school_uid, $schools, true))->map->toPush()->values()->all();
-            [$error, $up] = $this->sendPractical($satellite, $items, $acks, $answers);
+            [$error, $up] = $this->sendPractical($satellite, $items, $acks, $answers, $hubs->map(fn (Hub $h) => Hubs::brief($h))->all());
             if ($error) {
                 return $this->failed($satellite, $sent, $error);
             }
             PracticalUp::whereIn('id', array_column($acks, 'id'))->update(['acked_at' => now()]);
             PracticalUp::whereIn('id', array_column($answers, 'id'))->update(['answer_sent_at' => now()]);
+            if ($hubs->isNotEmpty()) {
+                $satellite->update(['hub_cursor' => $hubs->last()->seq]);
+            }
             if ($rows->isNotEmpty()) {
                 $satellite->update(['practical_cursor' => $rows->last()->seq]);
                 $sent += count($items);
@@ -434,10 +472,10 @@ class SunPush
     }
 
     /** @return array{0: ?string, 1: array} the error, or null and what was handed up */
-    private function sendPractical(Satellite $satellite, array $items, array $acks, array $answers): array
+    private function sendPractical(Satellite $satellite, array $items, array $acks, array $answers, array $hubs = []): array
     {
         $strip = fn (array $rows) => array_map(fn ($r) => array_diff_key($r, ['id' => 1]), $rows);
-        $body = json_encode(['format_version' => '1', 'items' => $items, 'acks' => $strip($acks), 'answers' => $strip($answers)], JSON_UNESCAPED_SLASHES);
+        $body = json_encode(['format_version' => '1', 'items' => $items, 'acks' => $strip($acks), 'answers' => $strip($answers), 'hubs' => $hubs], JSON_UNESCAPED_SLASHES);
         try {
             $response = Http::withHeaders(Signature::headers($satellite->key_id, $satellite->secretValue(), 'POST', self::PATH, $body) + ['Accept' => 'application/json'])
                 ->withBody($body, 'application/json')->timeout(60)

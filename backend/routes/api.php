@@ -4,6 +4,7 @@ use App\Http\Controllers\Console\AccessController;
 use App\Http\Controllers\Console\CompanyCodeController;
 use App\Http\Controllers\Console\CompanyLinkController;
 use App\Http\Controllers\Console\FeedController;
+use App\Http\Controllers\Console\HubController;
 use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\PracticalController as ConsolePracticalController;
 use App\Http\Controllers\Console\ReadController;
@@ -47,6 +48,8 @@ Route::middleware(['dmz.kind:cluster', VerifySchoolSignature::class])->group(fun
     Route::put('/practical/preferences', [PracticalController::class, 'preferences']);
     // Stage 6: results and class notices from the instructor DMZ, collected by NexusLMS; its answers go back down.
     Route::get('/practical/inbox', [PracticalController::class, 'inbox']);
+    // Round 10: range hub lists by company code, and RETAIL.
+    Route::get('/practical/hubs', [PracticalController::class, 'hubs']);
     Route::post('/practical/inbox/answers', [PracticalController::class, 'answers']);
     Route::get('/practical/files/{fileId}', [PracticalController::class, 'file']);
 });
@@ -99,6 +102,12 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::post('/seats', [SeatController::class, 'store']);
     Route::get('/seats/{uid}', [SeatController::class, 'show'])->where('uid', 'seat_[0-9a-z]{26}');
     Route::post('/seats/{uid}/revoke', [SeatController::class, 'revoke'])->where('uid', 'seat_[0-9a-z]{26}');
+    // Round 10: range hubs, kept per company code in its satellite (intent/32 decisions 126-140).
+    Route::get('/hubs', [HubController::class, 'index']);
+    Route::post('/hubs', [HubController::class, 'store']);
+    Route::get('/hubs/{hubId}', [HubController::class, 'show'])->where('hubId', 'hub_[0-9a-z]{26}');
+    Route::patch('/hubs/{hubId}', [HubController::class, 'update'])->where('hubId', 'hub_[0-9a-z]{26}');
+    Route::post('/hubs/{hubId}/remove', [HubController::class, 'remove'])->where('hubId', 'hub_[0-9a-z]{26}');
     Route::get('/company-links', [CompanyLinkController::class, 'index']);
     Route::post('/company-links', [CompanyLinkController::class, 'store']);
     Route::post('/company-links/{uid}/remove', [CompanyLinkController::class, 'remove'])->where('uid', 'lnk_[0-9a-z]{26}');
