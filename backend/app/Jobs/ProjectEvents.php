@@ -190,7 +190,17 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                     'person_id' => $person->id, 'lms_enrollment_id' => $p['lms_enrollment_id'] ?? null, 'number' => $p['number'] ?? null,
                     'issued_at' => $p['issued_at'] ?? null, 'expires_at' => $p['expires_at'] ?? null, 'cancelled_at' => $p['cancelled_at'] ?? null,
                     'changed_at' => $at,
-                ])->save();
+                ]);
+                if (array_key_exists('version', $p)) { // NexusLMS intent/37 R5; an older NexusLMS sends only the above
+                    $cert->fill([
+                        'version' => $p['version'], 'certificate_name' => $p['certificate_name'] ?? null, 'course_code' => $p['course_code'] ?? null,
+                        'course_title' => $p['course_title'] ?? null, 'completed_on' => $p['completed_on'] ?? null, 'instructor' => $p['instructor'] ?? null,
+                        'ean' => $p['ean'] ?? null, 'official_sha256' => $p['official_sha256'] ?? null,
+                        'redacted_sha256' => $p['redacted']['sha256'] ?? null, 'redacted_size' => $p['redacted']['size'] ?? null,
+                        'fields_redacted' => $p['redacted']['fields_redacted'] ?? null,
+                    ]);
+                }
+                $cert->save();
 
                 return null;
 

@@ -14,6 +14,7 @@ use App\Http\Controllers\Enroll\EnrollController;
 use App\Http\Controllers\Field\DeskController;
 use App\Http\Controllers\Field\SessionController;
 use App\Http\Controllers\Intake\BankController;
+use App\Http\Controllers\Intake\CertificateFileController;
 use App\Http\Controllers\Intake\CompanyController;
 use App\Http\Controllers\Intake\EventController;
 use App\Http\Controllers\Intake\InboxController;
@@ -46,6 +47,8 @@ Route::middleware(['dmz.kind:cluster', VerifySchoolSignature::class])->group(fun
     // Instructor DMZ stage 2 (intent/36): practical enrollments and preferences, kept for the instructor DMZ only.
     Route::put('/practical/enrollments', [PracticalController::class, 'enrollments']);
     Route::put('/practical/preferences', [PracticalController::class, 'preferences']);
+    // NexusLMS intent/37 R6 (2026-12-15): a certificate's redacted copy, after its notice.
+    Route::put('/certificates/{lmsCertificateId}/file', [CertificateFileController::class, 'store'])->whereNumber('lmsCertificateId');
     // Stage 6: results and class notices from the instructor DMZ, collected by NexusLMS; its answers go back down.
     Route::get('/practical/inbox', [PracticalController::class, 'inbox']);
     // Round 10: range hub lists by company code, and RETAIL.

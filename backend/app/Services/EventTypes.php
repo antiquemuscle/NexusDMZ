@@ -101,6 +101,22 @@ final class EventTypes
                 'issued_at' => ['nullable', 'date'],
                 'expires_at' => ['nullable', 'date'],
                 'cancelled_at' => ['nullable', 'date'],
+                // NexusLMS intent/37 R5 (2026-12-15): what it is and the redacted copy to come.
+                'version' => ['nullable', 'integer', 'min:1'],
+                'certificate_name' => ['nullable', 'string', 'max:255'],
+                'course_code' => ['nullable', 'string', 'max:120'],
+                'course_title' => ['nullable', 'string', 'max:255'],
+                'completed_on' => ['nullable', 'date'],
+                'instructor' => ['nullable', 'array'],
+                'instructor.name' => ['nullable', 'string', 'max:255'],
+                'instructor.licence' => ['nullable', 'string', 'max:40'],
+                'ean' => ['nullable', 'string', 'max:64'],
+                'official_sha256' => ['nullable', 'string', 'size:64'],
+                'redacted' => ['nullable', 'array'],
+                'redacted.sha256' => ['required_with:redacted', 'string', 'size:64'],
+                'redacted.size' => ['required_with:redacted', 'integer', 'min:1', 'max:20971520'],
+                'redacted.content_type' => ['nullable', 'string', 'max:100'],
+                'redacted.fields_redacted' => ['nullable', 'array'],
             ],
             // User 2026-12-14: a license on the student's dashboard, with their tick (shown to their employers only when shared).
             'license.changed' => $student + [
