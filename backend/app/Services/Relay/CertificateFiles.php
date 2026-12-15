@@ -102,6 +102,19 @@ class CertificateFiles
         ])->save();
     }
 
+    /** A purged student's redacted copies, Sun or satellite (their certificate rows go with the person). @return int files deleted */
+    public static function purge(int $personId): int
+    {
+        $n = 0;
+        foreach (Certificate::where('person_id', $personId)->whereNotNull('file_path')->get() as $c) {
+            Storage::disk(self::DISK)->delete($c->file_path);
+            $c->forceFill(['file_path' => null])->save();
+            $n++;
+        }
+
+        return $n;
+    }
+
     /** A console downloaded one: in the audit log. */
     public static function fileServed(string $console, object $cert): void
     {

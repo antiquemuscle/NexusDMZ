@@ -169,6 +169,20 @@ class CertificateFileTest extends IntakeTestCase
         \App\Services\Relay\CertificateFiles::fromSun(['content_b64' => base64_encode('other')] + $item, $this->school);
     }
 
+    public function test_a_purge_deletes_the_students_redacted_copies(): void
+    {
+        $this->notice(1, hash('sha256', $this->pdf));
+        $this->deliver(1, $this->pdf)->assertOk();
+        $c = Certificate::where('lms_certificate_id', 77)->sole();
+        $path = $c->file_path;
+        $this->assertTrue(Storage::disk('local')->exists($path));
+
+        app(\App\Services\Purge::class)->person(\App\Models\Person::findOrFail($c->person_id)->dmz_id, 'test');
+
+        $this->assertFalse(Storage::disk('local')->exists($path));
+        $this->assertSame(0, Certificate::count());
+    }
+
     public function test_an_unsigned_delivery_is_refused(): void
     {
         $this->notice(1, hash('sha256', $this->pdf));

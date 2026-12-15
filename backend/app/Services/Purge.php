@@ -10,6 +10,7 @@ use App\Models\Person;
 use App\Models\ProfileValue;
 use App\Models\Report;
 use App\Models\Seat;
+use App\Services\Relay\CertificateFiles;
 use App\Services\Relay\PracticalRecords;
 use Illuminate\Support\Facades\DB;
 
@@ -51,6 +52,8 @@ class Purge
             Seat::where('dmz_id', $person->dmz_id)->update(['dmz_id' => null]);
             // 2026-12-13: practical results (satellites) and what instructor DMZs handed up (the Sun), with their files.
             $counts['practical_results'] = PracticalRecords::purge($person->id);
+            // NexusLMS intent/37: their certificates' redacted copies (the rows go with the person).
+            $counts['certificate_files'] = CertificateFiles::purge($person->id);
             $person->delete(); // cascades: contacts, logins, memberships, enrollments (+ history), answers, permissions
             AuditEntry::record('person_purged', "person {$person->dmz_id}", ['reason' => $reason] + $counts);
 
