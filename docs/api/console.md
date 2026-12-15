@@ -254,7 +254,7 @@ position it has already handed out, so nothing is missed between reads.
 | `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `status`, `enrolled_at`, `expires_at` | A new enrollment. |
 | `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100 or null), `expires_at` | Keep the status with the latest `occurred_at`. An older change can arrive after a newer one. |
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` | One question asked and answered. |
-| `certificate.changed` (2026-12-14) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at` | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
+| `certificate.changed` (2026-12-14; details 2026-12-15) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at`; from NexusLMS intent/37 also `version`, `certificate_name`, `course_code`, `course_title`, `completed_on`, `instructor`, `ean`, `official_sha256`, `redacted` (`sha256`, `size`, `content_type`, `fields_redacted`) | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
 | `license.changed` (2026-12-14) | `lms_license_id`, `state`, `number`, `expires_on`, `is_home`, `shared`, `agreement_version` | A license the student shared with their employers. Upsert by `lms_license_id`. When the student stops sharing it, the item carries only `lms_license_id` and `withdrawn: true`: **delete the license you hold.** |
 | `license.removed` (2026-12-14) | `lms_license_id`, `withdrawn: true` | The student removed the license. Delete it. |
 
@@ -384,7 +384,28 @@ wherever its enrollment is: to the course's own company, and to the
 student's employers once the student shares the course. A license is
 shown to the student's employers only while the student shares it (a
 console scoped to a whole school sees every license there). Only the
-certificate's number and dates come here, never its PDF.
+certificate's number and dates come here, never the official PDF.
+
+**Certificate details and the redacted copy (NexusLMS intent/37,
+2026-12-15):** each certificate also carries `version`,
+`certificate_name`, `course_code`, `completed_on`, `instructor` (the
+instructor of record: `name`, `licence`), `ean`, and `redacted_copy` once
+the file has reached this DMZ:
+
+```json
+"redacted_copy": { "version": 1, "sha256": "9f2c…", "size": 184233,
+                   "fields_redacted": ["ce_cert_name_with_ssn6"],
+                   "download": "/v1/console/certificates/01kx…/801/file" }
+```
+
+`GET` the `download` path (signed as every console call) for the PDF.
+It is the certificate with every sensitive value (SSN digits, driver
+licence, date of birth) blank and **"Redacted"** printed on it; the
+official copy stays in NexusLMS. Check its SHA-256 (also in the
+`X-Content-SHA256` header). `404 not_found` when the certificate's
+enrollment is outside your scope; `404 file_not_here` before the file has
+arrived. Every download is in the DMZ's audit log. A corrected
+certificate comes again with a higher `version`.
 
 ### 8.7 `GET /v1/console/enrollments`
 

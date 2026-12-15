@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Intake;
 
 use App\Models\Certificate;
+use App\Support\Seq;
 use App\Models\AuditEntry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -40,7 +41,8 @@ class CertificateFileController
         if ($cert->file_version !== $version || ! $cert->file_path || ! Storage::disk(self::DISK)->exists($cert->file_path)) {
             $path = "certificates/{$school->id}/{$lmsCertificateId}-v{$version}-redacted.pdf";
             Storage::disk(self::DISK)->put($path, $body);
-            $cert->forceFill(['file_path' => $path, 'file_version' => $version, 'file_received_at' => now()])->save();
+            // Its place in the push to the satellites (intent/37 R7).
+            $cert->forceFill(['file_path' => $path, 'file_version' => $version, 'file_received_at' => now(), 'file_push_seq' => Seq::next()])->save();
             AuditEntry::record('certificate_file_received', "certificate {$lmsCertificateId} (school {$school->id})", ['version' => $version, 'sha256' => $sha], 'NexusLMS');
         }
 

@@ -105,6 +105,18 @@ class SunPush
                 $satellite->update(['practical_result_cursor' => $last]);
                 $sent += count($items);
             }
+            // Certificates' redacted copies (NexusLMS intent/37 R7), after their notices in the feed above.
+            for ($i = 0; $i < $maxBatches; $i++) {
+                [$items, $last] = CertificateFiles::items($satellite, fn (?string $dmzId) => $this->companyAllows($satellite, $dmzId));
+                if ($last === null) {
+                    break;
+                }
+                if ($items !== [] && ($error = $this->send($satellite, $items))) {
+                    return $this->failed($satellite, $sent, $error);
+                }
+                $satellite->update(['certificate_file_cursor' => $last]);
+                $sent += count($items);
+            }
             // Round 3: catalogs, enrollment updates and reports, then a last
             // batch that is always sent so the satellite can hand up what
             // waits for the Sun (decision 52: it never calls the Sun).

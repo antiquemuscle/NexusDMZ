@@ -81,14 +81,18 @@ class SunController
             'format_version' => ['required', 'in:1'],
             'items' => ['present', 'array', 'max:500'],
             // Round 5: invitation, group_link; round 6: company_link (found missing in the round 6 live test: one refused kind stopped every push).
-            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report,invitation,group_link,company_link,level,practical_result,hub'],
+            'items.*.kind' => ['required', 'in:student,event,purge,question,catalog,enrollment_update,report,invitation,group_link,company_link,level,practical_result,hub,certificate_file'],
             // 2026-12-13: practical results for consoles.
             'items.*.result_id' => ['required_if:items.*.kind,practical_result', 'uuid'],
             'items.*.lms_enrollment_id' => ['required_if:items.*.kind,practical_result', 'integer'],
             'items.*.grade' => ['required_if:items.*.kind,practical_result', 'string', 'max:16'],
             'items.*.files' => ['nullable', 'array'],
             'items.*.dmz_id' => ['required_if:items.*.kind,student,purge', 'string', 'max:30'],
-            'items.*.school' => ['required_if:items.*.kind,event,question,catalog,group_link,practical_result', 'nullable', 'array'],
+            'items.*.school' => ['required_if:items.*.kind,event,question,catalog,group_link,practical_result,certificate_file', 'nullable', 'array'],
+            // NexusLMS intent/37 R7: a certificate's redacted copy.
+            'items.*.lms_certificate_id' => ['required_if:items.*.kind,certificate_file', 'integer'],
+            'items.*.sha256' => ['required_if:items.*.kind,certificate_file', 'string', 'size:64'],
+            'items.*.size' => ['required_if:items.*.kind,certificate_file', 'integer', 'min:1'],
             'items.*.data' => ['required_if:items.*.kind,catalog,invitation,company_link,level,hub', 'array'],
             'items.*.receipt' => ['required_if:items.*.kind,enrollment_update', 'string', 'max:40'],
             'items.*.status' => ['required_if:items.*.kind,enrollment_update,report', 'string', 'max:20'],

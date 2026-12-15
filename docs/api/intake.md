@@ -310,6 +310,32 @@ SHA-256). Only files of this school's items.
   push, where the instructor and the kiosk see them (instructor API 4.7).
 - Answer: `accepted` and the `unknown` uids.
 
+## Certificates: notice, then the redacted copy (NexusLMS intent/37, 2026-12-15)
+
+`certificate.changed` (in `POST /v1/events`) describes the certificate:
+`version`, `certificate_name`, `course_code`, `course_title`,
+`completed_on`, `instructor` (`name`, `licence`), `ean`,
+`official_sha256`, and `redacted` (`sha256`, `size`, `content_type`,
+`fields_redacted`). No sensitive value is ever in it.
+
+After the notice has been accepted, NexusLMS sends the redacted copy:
+
+### `PUT /v1/certificates/{lms_certificate_id}/file`
+
+Signed as every intake call (the signature covers the raw PDF bytes).
+Header `X-Certificate-Version: 1`, body the PDF (`Content-Type:
+application/pdf`, at most 20 MB).
+
+- `200 {"status": "stored", "version": 1, "sha256": "…", "received_at": "…"}`:
+  the receipt; sending the same file again gives it again.
+- `409 {"status": "refused", "code": "notice_not_received"}`: send the
+  notice first; `409 … "version_mismatch"`: the Sun has another version's
+  notice; `422 … "file_mismatch"`: size or SHA-256 isn't what the notice said.
+
+The Sun then pushes the file to the cluster satellites that may see the
+student (`certificate_file` items), whose consoles download it
+(console.md 8.6).
+
 ## Range hubs (round 10, 2026-12-13)
 
 **`GET /v1/practical/hubs[?hash=]`** (school-signed, the Sun): every

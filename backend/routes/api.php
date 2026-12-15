@@ -7,6 +7,7 @@ use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\HubController;
 use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\PracticalController as ConsolePracticalController;
+use App\Http\Controllers\Console\CertificateController as ConsoleCertificateController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Console\SeatController;
@@ -122,6 +123,8 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::get('/practical-results', [ConsolePracticalController::class, 'index']);
     Route::get('/practical-results/{resultId}', [ConsolePracticalController::class, 'show'])->whereUuid('resultId');
     Route::get('/practical-results/{resultId}/files/{fileId}', [ConsolePracticalController::class, 'file'])->whereUuid('resultId')->where('fileId', '[A-Za-z0-9_]{1,40}');
+    // NexusLMS intent/37 R7 (2026-12-15): a certificate's redacted copy.
+    Route::get('/certificates/{schoolUid}/{lmsCertificateId}/file', [ConsoleCertificateController::class, 'file'])->where('schoolUid', '[0-9A-Za-z]{26}')->whereNumber('lmsCertificateId');
 });
 
 /*

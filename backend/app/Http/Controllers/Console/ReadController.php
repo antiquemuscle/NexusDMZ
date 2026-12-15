@@ -254,13 +254,23 @@ class ReadController extends ConsoleController
             return [];
         }
 
-        return DB::table('certificates')
+        return DB::table('certificates')->join('schools', 'schools.id', '=', 'certificates.school_id')->select('certificates.*', 'schools.uid as school_uid')
             ->where(fn ($w) => $enrollments->each(fn ($e) => $w->orWhere(fn ($o) => $o->where('school_id', $e->school_id)->where('lms_enrollment_id', $e->lms_enrollment_id))))
             ->orderBy('id')->get()
             ->groupBy(fn ($c) => $c->school_id.':'.$c->lms_enrollment_id)
             ->map(fn ($g) => $g->map(fn ($c) => [
                 'lms_certificate_id' => (int) $c->lms_certificate_id, 'number' => $c->number,
                 'issued_at' => self::time($c->issued_at), 'expires_at' => self::time($c->expires_at), 'cancelled_at' => self::time($c->cancelled_at),
+                // NexusLMS intent/37 R7 (2026-12-15): what it is, and its redacted copy when it has reached this DMZ.
+                'version' => $c->version === null ? null : (int) $c->version,
+                'certificate_name' => $c->certificate_name, 'course_code' => $c->course_code, 'completed_on' => $c->completed_on,
+                'instructor' => $c->instructor ? json_decode($c->instructor, true) : null,
+                'ean' => $c->ean,
+                'redacted_copy' => $c->file_path ? [
+                    'version' => (int) $c->file_version, 'sha256' => $c->redacted_sha256, 'size' => (int) $c->redacted_size,
+                    'fields_redacted' => $c->fields_redacted ? json_decode($c->fields_redacted, true) : [],
+                    'download' => '/v1/console/certificates/'.$c->school_uid.'/'.$c->lms_certificate_id.'/file',
+                ] : null,
             ])->values()->all())->all();
     }
 
