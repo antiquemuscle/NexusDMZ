@@ -35,7 +35,7 @@ copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 
 ## Several DMZs on one server (a Sun and its satellites)
 
-From 2026-12-09 aisa runs four: the Sun and three satellites (from 2026-12-12 an instructor DMZ, and from 2026-12-16 two more satellites), each its own
+From 2026-12-09 aisa runs four: the Sun and three satellites (from 2026-12-12 an instructor DMZ, and from 2026-12-16 three more satellites), each its own
 folder, compose project, database and nginx port.
 
 | Site | Folder | `DMZ_PROJECT` | `DMZ_HTTP_PORT` | Role |
@@ -45,8 +45,9 @@ folder, compose project, database and nginx port.
 | lonestardmz.lexainova.com | /var/www/lonestardmz.lexainova.com | lonestardmz | 8092 | satellite |
 | genericdmz.lexainova.com | /var/www/genericdmz.lexainova.com | genericdmz | 8093 | satellite |
 | kioskdmz.lexainova.com | /var/www/kioskdmz.lexainova.com | kioskdmz | 8094 | instructor DMZ (`DMZ_KIND=instructor` in backend/.env; added to the Sun with `--instructor`; nginx `client_max_body_size 21M` for 20 MB files) |
-| trinitydmz.lexainova.com | /var/www/trinitydmz.lexainova.com | trinitydmz | 8095 | satellite (2026-12-16; no consoles yet) |
-| pegasusdmz.lexainova.com | /var/www/pegasusdmz.lexainova.com | pegasusdmz | 8096 | satellite (2026-12-16; no consoles yet) |
+| trinitydmz.lexainova.com | /var/www/trinitydmz.lexainova.com | trinitydmz | 8095 | satellite (2026-12-16; console: Trinity Portal) |
+| pegasusdmz.lexainova.com | /var/www/pegasusdmz.lexainova.com | pegasusdmz | 8096 | satellite (2026-12-16; console: Pegasus Portal) |
+| skylinedmz.lexainova.com | /var/www/skylinedmz.lexainova.com | skylinedmz | 8097 | satellite (2026-12-16; console: Skyline Portal) |
 
 **kioskdmz.lexainova.com is shared (from 2026-12-12, set up by Hal's agent).** Its host
 nginx site (copy in `deploy/kioskdmz-host-nginx.conf`) sends `/v1/`, `/admin`,
