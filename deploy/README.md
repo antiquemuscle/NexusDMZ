@@ -35,7 +35,7 @@ copied; `push.sh` leaves them, `backend/storage` and `backend/vendor` alone.
 
 ## Several DMZs on one server (a Sun and its satellites)
 
-From 2026-12-09 aisa runs four: the Sun and three satellites (and from 2026-12-12 an instructor DMZ), each its own
+From 2026-12-09 aisa runs four: the Sun and three satellites (from 2026-12-12 an instructor DMZ, and from 2026-12-16 two more satellites), each its own
 folder, compose project, database and nginx port.
 
 | Site | Folder | `DMZ_PROJECT` | `DMZ_HTTP_PORT` | Role |
@@ -45,6 +45,8 @@ folder, compose project, database and nginx port.
 | lonestardmz.lexainova.com | /var/www/lonestardmz.lexainova.com | lonestardmz | 8092 | satellite |
 | genericdmz.lexainova.com | /var/www/genericdmz.lexainova.com | genericdmz | 8093 | satellite |
 | kioskdmz.lexainova.com | /var/www/kioskdmz.lexainova.com | kioskdmz | 8094 | instructor DMZ (`DMZ_KIND=instructor` in backend/.env; added to the Sun with `--instructor`; nginx `client_max_body_size 21M` for 20 MB files) |
+| trinitydmz.lexainova.com | /var/www/trinitydmz.lexainova.com | trinitydmz | 8095 | satellite (2026-12-16; no consoles yet) |
+| pegasusdmz.lexainova.com | /var/www/pegasusdmz.lexainova.com | pegasusdmz | 8096 | satellite (2026-12-16; no consoles yet) |
 
 **kioskdmz.lexainova.com is shared (from 2026-12-12, set up by Hal's agent).** Its host
 nginx site (copy in `deploy/kioskdmz-host-nginx.conf`) sends `/v1/`, `/admin`,
@@ -58,6 +60,13 @@ folder (`/var/backups/<project>`), so the stacks never touch each other.
 Each has its own nginx site (a copy of `host-nginx.conf` with the name and
 port changed) and its own Let's Encrypt certificate. Deploy each with
 `push.sh` to its own folder.
+
+A new satellite's folder: make the two `.env` files on the server from an
+existing satellite's (new POSTGRES_PASSWORD, matching DB_PASSWORD, new
+APP_KEY, its own APP_URL, DMZ_PROJECT and DMZ_HTTP_PORT). Ownership must
+match the others or the app falls back to SQLite on the first deploy:
+`.env` root:root 600, `backend/.env` root:www-data 640. Then `push.sh`, the
+nginx site, `certbot --nginx -d <name>.lexainova.com`.
 
 Connecting a satellite to the Sun (`docs/api/sun.md` has the push format):
 
