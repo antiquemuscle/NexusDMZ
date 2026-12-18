@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Console;
 
 use App\Models\AccessRule;
 use App\Models\Person;
+use App\Models\SchoolStudent;
 use App\Services\ConsoleAccess;
 use App\Services\Feed;
 use Illuminate\Database\Query\Builder;
@@ -31,6 +32,8 @@ class ReadController extends ConsoleController
             'manages_access' => $console->manages_access,
             // Round 10: whether this console may keep range hubs, and the codes this DMZ is designated to.
             'hubs' => (bool) $console->hubs,
+            // Round 11: whether this console may revoke enrollments and switch students off and on.
+            'students' => (bool) $console->students,
             'hub_lists' => HubController::where(),
             'scopes' => $access->scopes->load('school')->map(fn ($s) => [
                 'school' => $s->school ? ['uid' => $s->school->uid, 'name' => $s->school->name] : null,
@@ -108,7 +111,13 @@ class ReadController extends ConsoleController
             return $access;
         }
         [$after, $limit] = $this->page($request);
-        $ids = $access->people(DB::table('people')->where('people.id', '>', $after)->orderBy('people.id')->limit($limit + 1)->select('people.id'))->pluck('id');
+        $q = DB::table('people')->where('people.id', '>', $after)->orderBy('people.id')->limit($limit + 1)->select('people.id')
+            // Round 11: find a student by email, or by an EAN on one of their enrollments you may see.
+            ->when($request->query('email'), fn ($q, $email) => $q->whereExists(fn ($c) => $c->selectRaw('1')->from('person_contacts')
+                ->whereColumn('person_contacts.person_id', 'people.id')->where('person_contacts.kind', 'email')->where('person_contacts.value', mb_strtolower(trim((string) $email)))))
+            ->when($request->query('ean'), fn ($q, $ean) => $q->whereIn('people.id', self::enrollmentQuery($access)
+                ->where('enrollments.ean', trim((string) $ean))->select('enrollments.person_id')));
+        $ids = $access->people($q)->pluck('id');
         $people = Person::with('contacts')->whereIn('id', $ids)->orderBy('id')->get();
 
         return $this->list($people, $limit, fn (Person $p) => ['dmz_student_id' => $p->dmz_id] + Feed::studentData($p) + ['updated_at' => self::time($p->updated_at)]);
@@ -143,8 +152,18 @@ class ReadController extends ConsoleController
             'licenses.school_id', 'licenses.company_id', 'licenses.person_id', 'licenses.shared',
         )->get();
 
+        // Round 11: the student's logins at the schools in this console's scope, switched off or on.
+        $everySchool = $access->scopes->contains(fn ($s) => $s->school_id === null);
+        $logins = SchoolStudent::with('school')->where('person_id', $id)->orderBy('school_id')->get()
+            ->filter(fn (SchoolStudent $l) => $everySchool || $access->scopes->contains(fn ($s) => (int) $s->school_id === (int) $l->school_id));
+
         return $this->ok([
             'data' => ['dmz_student_id' => $person->dmz_id] + Feed::studentData($person) + [
+                'logins' => $logins->map(fn (SchoolStudent $l) => [
+                    'school' => $l->school->uid, 'school_name' => $l->school->name, 'lms_user_id' => (int) $l->lms_user_id,
+                    'active' => (bool) $l->active, 'status_at' => self::time($l->status_at),
+                    'status_source' => $l->status_source, 'status_reason' => $l->status_reason, 'status_category' => $l->status_category,
+                ])->values()->all(),
                 'groups' => $groups->map(fn ($g) => [
                     'school' => $g->school_uid, 'lms_group_id' => (int) $g->lms_group_id, 'name' => $g->name, 'company_id' => $g->company_id,
                     'joined_at' => self::time($g->joined_at), 'left_at' => self::time($g->left_at),
@@ -169,6 +188,8 @@ class ReadController extends ConsoleController
         [$after, $limit] = $this->page($request);
         $q = $this->enrollmentQuery($access)->where('enrollments.id', '>', $after)->orderBy('enrollments.id')->limit($limit + 1)
             // Round 8 (intent/32 decision 120): by company code, or by company (its own and its mapped codes).
+            // Round 11 (decision 149): one student's enrollments.
+            ->when($request->query('student'), fn ($q, $dmzId) => $q->where('people.dmz_id', (string) $dmzId))
             ->when($request->query('company_code'), fn ($q, $code) => $q->where('enrollments.company_code', strtoupper(trim((string) $code))))
             ->when($request->query('company'), fn ($q, $company) => $q->where(fn ($w) => $w->where('enrollments.company_id', $company)
                 ->orWhereIn('enrollments.company_code', fn ($s) => $s->select('code')->from('company_codes')->where('company_id', $company))));
@@ -239,7 +260,7 @@ class ReadController extends ConsoleController
         ]);
     }
 
-    private function enrollmentQuery(ConsoleAccess $access): Builder
+    public static function enrollmentQuery(ConsoleAccess $access): Builder
     {
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
             ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
@@ -317,6 +338,7 @@ class ReadController extends ConsoleController
             'seats' => $rule->allows('console.seats'),
             'links' => $rule->allows('console.links'),
             'hubs' => $rule->allows('console.hubs'),
+            'students' => $rule->allows('console.students'),
             'updated_by' => $rule->updated_by_user,
             'updated_at' => self::time($rule->updated_at),
         ];

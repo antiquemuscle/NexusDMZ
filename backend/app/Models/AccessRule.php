@@ -15,7 +15,7 @@ class AccessRule extends Model
      * Console tasks (user, 2026-12-10): a rule naming a level follows the
      * level's console tasks; a rule without one keeps its own switches.
      */
-    public const FLAGS = ['console.questions' => 'see_questions', 'console.reports' => 'see_reports', 'console.invitations' => 'invitations', 'console.seats' => 'seats', 'console.links' => 'links', 'console.hubs' => 'hubs'];
+    public const FLAGS = ['console.questions' => 'see_questions', 'console.reports' => 'see_reports', 'console.invitations' => 'invitations', 'console.seats' => 'seats', 'console.links' => 'links', 'console.hubs' => 'hubs', 'console.students' => 'students'];
 
     public function allows(string $task): bool
     {
@@ -28,6 +28,6 @@ class AccessRule extends Model
 
     protected function casts(): array
     {
-        return ['companies' => 'array', 'see_questions' => 'boolean', 'see_reports' => 'boolean', 'invitations' => 'boolean', 'seats' => 'boolean', 'links' => 'boolean', 'hubs' => 'boolean'];
+        return ['companies' => 'array', 'see_questions' => 'boolean', 'see_reports' => 'boolean', 'invitations' => 'boolean', 'seats' => 'boolean', 'links' => 'boolean', 'hubs' => 'boolean', 'students' => 'boolean'];
     }
 }

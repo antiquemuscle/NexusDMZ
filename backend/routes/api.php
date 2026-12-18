@@ -1,16 +1,17 @@
 <?php
 
 use App\Http\Controllers\Console\AccessController;
+use App\Http\Controllers\Console\CertificateController as ConsoleCertificateController;
 use App\Http\Controllers\Console\CompanyCodeController;
 use App\Http\Controllers\Console\CompanyLinkController;
 use App\Http\Controllers\Console\FeedController;
 use App\Http\Controllers\Console\HubController;
 use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\PracticalController as ConsolePracticalController;
-use App\Http\Controllers\Console\CertificateController as ConsoleCertificateController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
 use App\Http\Controllers\Console\SeatController;
+use App\Http\Controllers\Console\StudentController as ConsoleStudentController;
 use App\Http\Controllers\Enroll\EnrollController;
 use App\Http\Controllers\Field\DeskController;
 use App\Http\Controllers\Field\SessionController;
@@ -84,6 +85,10 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::get('/groups', [ReadController::class, 'groups']);
     Route::get('/students', [ReadController::class, 'students']);
     Route::get('/students/{dmzId}', [ReadController::class, 'student']);
+    // Round 11 (NexusLMS intent/32 decisions 141-150): revoke enrollments, switch a student off or on.
+    Route::post('/students/{dmzId}/revoke', [ConsoleStudentController::class, 'revoke']);
+    Route::post('/students/{dmzId}/activate', [ConsoleStudentController::class, 'activate']);
+    Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
     Route::get('/enrollments', [ReadController::class, 'enrollments']);
     Route::get('/answers', [ReadController::class, 'answers']);
     Route::get('/questions', [ReadController::class, 'questions']);

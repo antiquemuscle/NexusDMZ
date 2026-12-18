@@ -170,6 +170,11 @@ class SatelliteIntake
                 ['school_id' => $school->id, 'lms_user_id' => $login['lms_user_id']],
                 ['person_id' => $person->id, 'match' => $login['match'], 'possible_duplicate_at' => $login['possible_duplicate_at'] ?? null],
             );
+            // Round 11: the login's status, unless an event here already said something newer.
+            $statusAt = isset($login['status_at']) ? Carbon::parse($login['status_at']) : null;
+            if (array_key_exists('active', $login) && $statusAt && (! $row->status_at || $statusAt->gt($row->status_at))) {
+                $row->update(['active' => (bool) $login['active'], 'status_at' => $statusAt]);
+            }
             $newLogin = $newLogin || $row->wasRecentlyCreated;
         }
         if ($firstSchool && ($newLogin || Feed::studentData($person) !== $before)) {

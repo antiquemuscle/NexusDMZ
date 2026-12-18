@@ -69,8 +69,12 @@ class FeedController extends ConsoleController
             $w->where('feed.type', 'student.purged')
                 ->orWhere(fn (Builder $s) => $s->where('feed.type', 'student.updated')
                     ->whereExists(fn (Builder $e) => $access->people($e->selectRaw('1')->from('people')->whereColumn('people.dmz_id', 'feed.dmz_id'))))
+                // Round 11: a login switched off or on, where the student is visible and the school is in a scope.
+                ->orWhere(fn (Builder $s) => $s->where('feed.type', 'student.status')
+                    ->when(! $access->scopes->contains(fn ($sc) => $sc->school_id === null), fn ($s) => $s->whereIn('feed.school_id', $access->scopes->pluck('school_id')->all()))
+                    ->whereExists(fn (Builder $e) => $access->people($e->selectRaw('1')->from('people')->whereColumn('people.dmz_id', 'feed.dmz_id'))))
                 ->orWhere(fn (Builder $r) => $access->records(
-                    $r->whereNotIn('feed.type', ['student.purged', 'student.updated']),
+                    $r->whereNotIn('feed.type', ['student.purged', 'student.updated', 'student.status']),
                     'feed.school_id', 'feed.company_id', $person,
                     // A license (user, 2026-12-14) shows while the student shares it; a withdrawal carries only its ID.
                     "(case when feed.type like 'license.%' then (coalesce((select l.shared from licenses l where l.school_id = feed.school_id and l.lms_license_id = (feed.data->>'lms_license_id')::bigint), false) or (feed.data->>'withdrawn') = 'true')"

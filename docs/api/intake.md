@@ -336,6 +336,23 @@ The Sun then pushes the file to the cluster satellites that may see the
 student (`certificate_file` items), whose consoles download it
 (console.md 8.6).
 
+## Round 11: a student switched off or on (2026-12-17)
+
+`student.status` (in `POST /v1/events`): a student's login at the school
+switched off or on (NexusLMS intent/32 decision 148). Payload: the
+student fields, `active` (boolean, required), `source` (`dmz`, `lms`,
+`cleanup` or `load`), `reason`, `category` (the console's removal reason
+category) and `by` (optional). NexusDMZ keeps it on
+the school login (an older one arriving late is ignored), shows it on the
+console student read and puts it in the feed. NexusLMS sends one for each
+of the student's logins at the conjoined schools, since they switch
+together.
+
+The inbox (`GET /v1/inbox`) also carries the console's round 11 lines,
+`enrollment_revoke` and `student_status`; NexusLMS answers them with
+`removed`, `already_removed`, `objection`, `deactivated`, `activated`,
+`unchanged` or `refused` (docs/api/console.md, "Students").
+
 ## Range hubs (round 10, 2026-12-13)
 
 **`GET /v1/practical/hubs[?hash=]`** (school-signed, the Sun): every

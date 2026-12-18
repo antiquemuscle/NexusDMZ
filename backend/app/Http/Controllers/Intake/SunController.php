@@ -112,6 +112,8 @@ class SunController
             'items.*.logins.*.school.name' => ['required', 'string', 'max:255'],
             'items.*.logins.*.lms_user_id' => ['required', 'integer'],
             'items.*.logins.*.match' => ['required', 'in:new,known'],
+            'items.*.logins.*.active' => ['sometimes', 'boolean'],
+            'items.*.logins.*.status_at' => ['sometimes', 'nullable', 'date'],
             'items.*.id' => ['required_if:items.*.kind,event', 'string', 'max:64'],
             'items.*.type' => ['required_if:items.*.kind,event', 'string', 'max:60'],
             'items.*.payload' => ['required_if:items.*.kind,event', 'array'],

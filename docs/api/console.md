@@ -849,3 +849,126 @@ rule) let you see the enrollment it belongs to.
   outside your scope; `404 file_not_here` for a file over 12 MB, which
   stays at the Sun and in NexusLMS.
 
+
+## Students: revoke enrollments, switch off and on (round 11, 2026-12-17)
+
+NexusLMS intent/32 decisions 141–150. A console can take a student off
+their courses and, if needed, switch the student off (deactivate), or
+switch them on again. Every request carries a **reason**, which goes into
+the audit log here and in NexusLMS with the console user and the console.
+
+**Who may.** The DMZ administrator allows the console
+(`dmz:console:students <console>`); the console names which of its users
+may, with `"students": true` in their access rule (or a level holding
+`console.students`). Reading needs neither.
+
+### Finding the student and their enrollments
+
+- `GET /v1/console/students?ean={EAN}` or `?email={address}` finds the
+  student (within your view): by an EAN on one of their enrollments, or
+  by an email they registered with. Take `dmz_student_id` from the answer.
+- `GET /v1/console/students/{dmz_student_id}` (8.6) lists the student's
+  enrollments you may see, each with its `id`, status and history. It now
+  also has **`logins`**: the student's login at each school in your scope,
+  `{school, school_name, lms_user_id, active, status_at, status_source,
+  status_reason, status_category}`. `active: false` means switched off at that school.
+- `GET /v1/console/enrollments?student={dmz_student_id}` gives the same
+  enrollments as a paged list (8.7).
+
+### Calls
+
+| Call | Purpose |
+|---|---|
+| `POST /v1/console/students/{dmz_student_id}/revoke?as=` | Revoke enrollments, and optionally switch the student off. |
+| `POST /v1/console/students/{dmz_student_id}/activate?as=` | Switch the student on again. |
+| `GET /v1/console/student-requests/{receipt}` | One of your console's requests, with each line's answer. |
+
+```json
+POST /v1/console/students/dmz_01kx…/revoke?as=manager@lexainova.example
+{ "format_version": "1", "request_id": "REM-20261217-0001",
+  "reason_category": "group_leader_request",
+  "reason": "Separated 12/15/2026, HR notice 4471", "all": true, "deactivate": true }
+```
+
+- `request_id` (6–100 of `A-Z a-z 0-9 . _ -`): the same `request_id` with
+  the same content answers the same receipt; with different content,
+  `409 idempotency_conflict`.
+  Use your audit serial (`REM-YYYYMMDD-NNNN`): NexusLMS records it with
+  every removal and switch in its audit log.
+- `reason_category` (required): `group_leader_request`,
+  `dropout_no_show`, `suspended_disciplinary`, `course_not_required` or
+  `other`.
+- `reason` (required): the written justification.
+- Which courses, one of:
+  - `"all": true`: every enrollment you can see that isn't already removed;
+  - `"course_codes": ["TX-AL-101", …]`: the student's open enrollments in
+    those courses (codes are matched without regard to case; a code with
+    none answers `422 unknown_course` with the codes);
+  - `"enrollments": [id, …]`: the `id`s from the reads above;
+    `"enrollments": []` with `"deactivate": true` only switches the student off.
+- **Full school / program removal** is `"all": true, "deactivate": true`.
+- `deactivate` (optional, default false).
+
+`activate` takes `format_version`, `request_id`, `reason_category` and `reason`.
+
+The answer is `202` with the request as `GET /v1/console/student-requests`
+shows it:
+
+```json
+{ "format_version": "1", "data": {
+  "receipt": "enr_01kx…", "request_id": "REM-20261217-0001", "status": "received", "kind": "students",
+  "reason": "Separated 12/15/2026, HR notice 4471", "reason_category": "group_leader_request",
+  "requested_by": "manager@lexainova.example", "created_at": "2027-01-05T15:00:00Z", "completed_at": null,
+  "lines": [
+    { "index": 0, "type": "enrollment_revoke", "school": "01kx…", "id": 52, "lms_enrollment_id": 19430,
+      "course_code": "TX-AL-101", "lms_user_id": 812, "result": { "status": "accepted" } },
+    { "index": 1, "type": "student_status", "school": "01kx…", "lms_user_id": 812, "active": false,
+      "result": { "status": "accepted" } } ] } }
+```
+
+The request travels to NexusLMS like a seat request: on the Sun's next
+push, then the school's cycle (usually a minute or two). Read it again by
+its receipt for NexusLMS's answers. `status` becomes `completed` when
+every school has answered (`partial` if a line was refused).
+
+**Each line's answer (`result.status`):**
+
+| Status | Meaning |
+|---|---|
+| `accepted` | Waiting for NexusLMS. |
+| `removed` | The enrollment was removed (NexusLMS status `cancelled`; its record and history stay). |
+| `already_removed` | It was removed before. |
+| `objection` | The student paid for this course (no EAN), so it was **not removed**. `message` says so. The rest of the request still goes ahead. |
+| `deactivated` / `activated` | The student was switched off / on. `schools` is how many of their logins (at the conjoined schools) switch together; `changed` how many changed. |
+| `unchanged` | The student was already in that state. |
+| `refused` | Not done; `message` says why (for example, a completed course whose certificate is still within the school's retention period, an account that is also staff, or no reason given). |
+
+**Rules NexusLMS applies:**
+
+- Only students are switched off or on; an account that is also staff is refused.
+- A student's logins at the **conjoined schools** switch together, as one.
+- Seats are **not** given back in NexusLMS: LEXaiNOVA keeps its own seat count.
+- A completed course stays while one of its certificates is within the
+  school's retention period.
+
+Errors: `as_required`, `students_not_allowed` (403), `not_found` (404:
+the student is outside your view), `unknown_enrollment` (422, with the
+`enrollments` that aren't the student's or are outside your view),
+`unknown_course` (422, with the `course_codes`),
+`nothing_to_do` (422), `invalid` (422).
+
+### When a student is switched off or on
+
+Every switch, whoever makes it (a console, a school admin, or the
+school's clean-up of students who no longer sign in), comes as a
+**`student.status`** feed item for each school login:
+
+```json
+{ "type": "student.status", "school": "01kx…", "dmz_student_id": "dmz_01kx…",
+  "data": { "active": false, "source": "dmz", "reason": "Separated 12/15/2026, HR notice 4471",
+            "category": "group_leader_request", "by": "manager@lexainova.example" } }
+```
+
+`source`: `dmz` (a console), `lms` (a school admin), `cleanup` (no
+sign-in since a date), or `load` (a rebuild of the DMZ). A course
+removed comes as `enrollment.status_changed` with `status: "cancelled"`.

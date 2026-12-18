@@ -44,6 +44,8 @@ class AccessController extends ConsoleController
             'links' => ['sometimes', 'boolean'],
             // Round 10: whether this user may keep range hubs (the console must be allowed too).
             'hubs' => ['sometimes', 'boolean'],
+            // Round 11: whether this user may revoke enrollments and switch students off and on (the console must be allowed too).
+            'students' => ['sometimes', 'boolean'],
             'changed_by' => ['required', 'email', 'max:255'],
         ]);
         if ($check->fails()) {
@@ -60,12 +62,13 @@ class AccessController extends ConsoleController
             'seats' => (bool) ($data['seats'] ?? $before?->seats ?? false),
             'links' => (bool) ($data['links'] ?? $before?->links ?? false),
             'hubs' => (bool) ($data['hubs'] ?? $before?->hubs ?? false),
+            'students' => (bool) ($data['students'] ?? $before?->students ?? false),
             'updated_by_console_id' => $console->id,
             'updated_by_user' => mb_strtolower($data['changed_by']),
         ]);
         AuditEntry::record('access_rule_saved', "user {$rule->user}", [
-            'before' => $before ? ['level' => $before->level, 'companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports, 'invitations' => $before->invitations, 'seats' => $before->seats, 'links' => $before->links, 'hubs' => $before->hubs] : null,
-            'after' => ['level' => $rule->level, 'companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports, 'invitations' => $rule->invitations, 'seats' => $rule->seats, 'links' => $rule->links, 'hubs' => $rule->hubs],
+            'before' => $before ? ['level' => $before->level, 'companies' => $before->companies, 'see_questions' => $before->see_questions, 'see_reports' => $before->see_reports, 'invitations' => $before->invitations, 'seats' => $before->seats, 'links' => $before->links, 'hubs' => $before->hubs, 'students' => $before->students] : null,
+            'after' => ['level' => $rule->level, 'companies' => $rule->companies, 'see_questions' => $rule->see_questions, 'see_reports' => $rule->see_reports, 'invitations' => $rule->invitations, 'seats' => $rule->seats, 'links' => $rule->links, 'hubs' => $rule->hubs, 'students' => $rule->students],
         ], "console {$console->name} for {$rule->updated_by_user}");
 
         return $this->ok(['data' => ReadController::rule($rule)]);

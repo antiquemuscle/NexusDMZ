@@ -50,6 +50,7 @@ class Level extends Model
         'console.seats' => 'Issue and revoke seats',
         'console.links' => 'Link companies',
         'console.hubs' => 'Keep range hubs',
+        'console.students' => 'Revoke enrollments, switch students off and on',
     ];
 
     /** Every task a level can hold. */

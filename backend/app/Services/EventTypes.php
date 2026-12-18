@@ -131,6 +131,14 @@ final class EventTypes
             'license.removed' => $student + [
                 'lms_license_id' => ['required', 'integer'],
             ],
+            // Round 11 (NexusLMS intent/32 decision 148): a student's login at this school switched off or on.
+            'student.status' => $student + [
+                'active' => ['required', 'boolean'],
+                'source' => ['nullable', 'string', 'max:20'], // dmz (a console) | lms | cleanup | load
+                'reason' => ['nullable', 'string', 'max:2000'],
+                'category' => ['nullable', 'string', 'max:40'], // the console's removal reason category
+                'by' => ['nullable', 'string', 'max:255'],
+            ],
             'question.answered' => $student + [
                 'lms_enrollment_id' => ['nullable', 'integer'],
                 'serial' => ['required', 'string', 'max:64'],

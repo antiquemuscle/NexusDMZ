@@ -11,6 +11,7 @@ use App\Models\GroupMembership;
 use App\Models\GroupSeat;
 use App\Models\License;
 use App\Models\Person;
+use App\Models\SchoolStudent;
 use App\Services\Feed;
 use App\Services\Seats;
 use Illuminate\Bus\Queueable;
@@ -119,6 +120,15 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                 $group = Group::where('school_id', $event->school_id)->where('lms_group_id', $p['lms_group_id'])->first();
                 if ($group) {
                     GroupMembership::where('person_id', $person->id)->where('group_id', $group->id)->whereNull('left_at')->update(['left_at' => $at]);
+                }
+
+                return null;
+
+            case 'student.status':
+                // Round 11: the login's status as NexusLMS last reported it (an older one arriving late is kept out).
+                $login = SchoolStudent::where('school_id', $event->school_id)->where('lms_user_id', $p['lms_user_id'])->first();
+                if ($login && (! $login->status_at || ! $login->status_at->gt($at))) {
+                    $login->update(['active' => (bool) $p['active'], 'status_at' => $at, 'status_source' => $p['source'] ?? null, 'status_reason' => $p['reason'] ?? null, 'status_category' => $p['category'] ?? null]);
                 }
 
                 return null;

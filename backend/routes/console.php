@@ -506,6 +506,15 @@ Artisan::command('dmz:console:links {console : name or id} {--off}', function (s
     $this->info($c->links ? "{$c->name} may link companies to students and groups, for its users whose access rule allows links." : "{$c->name} may no longer link companies.");
 })->purpose('Let a console link companies to students and groups (round 6, decision 106)');
 
+Artisan::command('dmz:console:students {console : name or id} {--off}', function (string $console) {
+    $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
+    $c->update(['students' => ! $this->option('off')]);
+    AuditEntry::record('console_students', "console {$c->name}", ['students' => $c->students]);
+    $this->info($c->students
+        ? "{$c->name} may revoke enrollments and switch students off and on, for its users whose access rule allows students."
+        : "{$c->name} may no longer revoke enrollments or switch students.");
+})->purpose('Let a console revoke enrollments and switch students off and on (round 11, NexusLMS intent/32 decisions 141-150)');
+
 Artisan::command('dmz:console:hubs {console : name or id} {--off}', function (string $console) {
     $c = Console::where('name', $console)->orWhere('id', ctype_digit($console) ? (int) $console : 0)->firstOrFail();
     $c->update(['hubs' => ! $this->option('off')]);

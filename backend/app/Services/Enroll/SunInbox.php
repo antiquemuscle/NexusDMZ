@@ -9,6 +9,7 @@ use App\Models\InboxItem;
 use App\Models\Satellite;
 use App\Models\School;
 use App\Models\Setting;
+use App\Services\StudentRequests;
 use App\Support\Seq;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -149,7 +150,8 @@ class SunInbox
                     $ctx = ['receipt' => $item->request->receipt, 'order_id' => $item->payload['order_id'], 'satellite' => $item->payload['satellite'] ?? null, 'index' => $line['index'] ?? null, 'course_id' => $orig['course_id'] ?? null, 'email' => $orig['email'] ?? null];
                     $user = isset($line['lms_user_id']) ? (int) $line['lms_user_id'] : null;
                     $company = $orig['company_id'] ?? null;
-                    if (($line['status'] ?? '') === 'refused') {
+                    // Round 11: a refused revoke or status line is answered to its console, not a refused enrollment.
+                    if (($line['status'] ?? '') === 'refused' && ! in_array($orig['type'] ?? '', StudentRequests::LINE_TYPES, true)) {
                         $this->reports->raise('refused_enrollment', $school->id, 'The school refused the enrollment: '.($line['message'] ?? 'no reason given'), $ctx + ['code' => 'school_refused', 'message' => $line['message'] ?? null], $user, null, $company);
                     }
                     foreach ($line['skipped_values'] ?? [] as $skip) {

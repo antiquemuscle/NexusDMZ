@@ -204,6 +204,9 @@ class SunPush
                 'lms_user_id' => (int) $l->lms_user_id,
                 'match' => $l->match,
                 'possible_duplicate_at' => $l->possible_duplicate_at?->toIso8601ZuluString(),
+                // Round 11: switched off or on at that school, as NexusLMS last reported.
+                'active' => (bool) $l->active,
+                'status_at' => $l->status_at?->toIso8601ZuluString(),
             ])->all(),
         ];
     }
