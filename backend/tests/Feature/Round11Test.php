@@ -178,6 +178,34 @@ class Round11Test extends IntakeTestCase
     }
 
     /** @return array{0: string, 1: string} */
+    public function test_a_change_order_adds_courses_under_the_students_ean(): void
+    {
+        $this->signed('PUT', '/v1/catalog', ['catalog' => ['courses' => [
+            ['id' => 2, 'title' => 'Fed Core', 'code' => 'FED-CORE'], ['id' => 5, 'title' => 'Level II', 'code' => 'AEA-L2-EN', 'language' => 'en'],
+        ], 'packages' => [], 'fields' => [], 'groups' => []]])->assertOk();
+        $cco = fn (array $body) => $this->asConsole('POST', "/v1/console/students/{$this->dmzId}/enroll?as=manager@example.test",
+            $body + ['format_version' => '1', 'request_id' => 'CCO-20261218-0001', 'reason' => 'Add Level II', 'reason_category' => 'group_leader_request', 'ean' => 'lns000900', 'course_codes' => ['aea-l2-en']]);
+
+        $this->asConsole('POST', "/v1/console/students/{$this->dmzId}/enroll?as=viewer@example.test", ['format_version' => '1'])->assertForbidden();
+        $cco(['ean' => 'LNS999999'])->assertStatus(422)->assertJsonPath('error', 'unknown_ean');
+        $cco(['course_codes' => ['AEA-L2', 'AEA-L2-EN']])->assertStatus(422)->assertJsonPath('error', 'unknown_course')->assertJsonPath('course_codes', ['AEA-L2']);
+
+        $data = $cco([])->assertStatus(202)->assertJsonPath('data.ean', 'LNS000900')->json('data');
+        $this->assertSame($data['receipt'], $cco([])->json('data.receipt'), 'the same CCO again');
+        $item = $this->signed('GET', '/v1/inbox')->assertOk()->json('items.0');
+        $line = $item['lines'][0];
+        $this->assertSame(['enrollment_add', 5, 'AEA-L2-EN', 41, 'LNS000900', 'LNS', 'Add Level II', 'manager@example.test'],
+            [$line['type'], $line['course_id'], $line['course_code'], $line['lms_user_id'], $line['ean'], $line['company_id'], $line['reason'], $line['by']]);
+        $this->assertArrayNotHasKey('email', $line, 'the student has a login there');
+
+        $this->signed('POST', '/v1/inbox/results', ['format_version' => '1', 'results' => [['ref' => $item['ref'], 'lines' => [
+            ['index' => 0, 'status' => 'enrolled', 'lms_enrollment_id' => 950, 'lms_user_id' => 41, 'warnings' => ['Locked until done: Level I.']],
+        ]]]])->assertOk();
+        $this->assertSame(0, Report::count());
+        $read = $this->asConsole('GET', "/v1/console/student-requests/{$data['receipt']}")->assertOk()->json('data');
+        $this->assertSame(['completed', 'enrolled', ['Locked until done: Level I.']], [$read['status'], $read['lines'][0]['result']['status'], $read['lines'][0]['result']['warnings']]);
+    }
+
     private function otherKey(): array
     {
         $issued = app(Keys::class)->issue(School::where('uid', '01abcdefghjkmnpqrstvwxyz02')->sole());

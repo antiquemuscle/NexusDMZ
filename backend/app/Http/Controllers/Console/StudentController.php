@@ -27,7 +27,7 @@ class StudentController extends ConsoleController
             return $access;
         }
         if (! $access->console->students) {
-            return $this->error('students_not_allowed', 403, ['message' => 'The DMZ administrator has not allowed this console to revoke enrollments or switch students.']);
+            return $this->error('students_not_allowed', 403, ['message' => 'The DMZ administrator has not allowed this console to revoke or add enrollments or switch students.']);
         }
         if (! $access->rule) {
             return $this->error('as_required', 403, ['message' => 'Name the console user (as) whose access rule allows students.']);
@@ -90,6 +90,33 @@ class StudentController extends ConsoleController
         }
 
         return $this->answer($requests->revoke($access, $person, $body));
+    }
+
+    /** POST /v1/console/students/{id}/enroll: a change order adds courses under the student's EAN. */
+    public function enroll(Request $request, string $dmzId, StudentRequests $requests)
+    {
+        $access = $this->writer($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $v = Validator::make($request->all(), [
+            'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
+            'request_id' => ['required', 'string', 'min:6', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'reason' => ['required', 'string', 'max:2000'],
+            'reason_category' => ['required', 'in:'.implode(',', StudentRequests::CATEGORIES)],
+            'ean' => ['required', 'string', 'max:64'],
+            'course_codes' => ['required', 'array', 'min:1', 'max:100'],
+            'course_codes.*' => ['string', 'max:255'],
+        ]);
+        if ($v->fails() || trim((string) $request->input('reason')) === '') {
+            return $this->error('invalid', 422, ['errors' => $v->errors()->toArray(), 'message' => 'A reason is required, for the audit log.']);
+        }
+        $person = $this->person($access, $dmzId);
+        if (! $person) {
+            return $this->error('not_found', 404);
+        }
+
+        return $this->answer($requests->enroll($access, $person, $v->validated()));
     }
 
     public function activate(Request $request, string $dmzId, StudentRequests $requests)

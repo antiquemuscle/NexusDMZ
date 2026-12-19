@@ -881,6 +881,7 @@ may, with `"students": true` in their access rule (or a level holding
 |---|---|
 | `POST /v1/console/students/{dmz_student_id}/revoke?as=` | Revoke enrollments, and optionally switch the student off. |
 | `POST /v1/console/students/{dmz_student_id}/activate?as=` | Switch the student on again. |
+| `POST /v1/console/students/{dmz_student_id}/enroll?as=` | A change order (CCO) adds courses under the student's EAN (below). |
 | `GET /v1/console/student-requests/{receipt}` | One of your console's requests, with each line's answer. |
 
 ```json
@@ -956,6 +957,49 @@ the student is outside your view), `unknown_enrollment` (422, with the
 `enrollments` that aren't the student's or are outside your view),
 `unknown_course` (422, with the `course_codes`),
 `nothing_to_do` (422), `invalid` (422).
+
+### Change orders: adding courses (2026-12-18)
+
+```
+POST /v1/console/students/{dmz_student_id}/enroll?as={ops user email}
+{ "format_version": "1", "request_id": "CCO-20261218-0001", "ean": "LNS-20261201-AB12",
+  "reason_category": "group_leader_request", "reason": "Group Leader added Level II",
+  "course_codes": ["AEA-L2-EN"] }
+```
+
+Needs the same permission as revoke. `202` and an `enr_…` receipt, read
+with `GET /v1/console/student-requests/{receipt}`; the same
+`request_id` with the same content returns the same receipt.
+
+- **`ean`** must be one of the student's EANs that you can see: a change
+  order changes an existing order, it never opens one. Otherwise
+  `422 unknown_ean`, and nothing is sent. The added course carries that
+  EAN (and its company).
+- **`course_codes`** are exact NexusLMS course codes (case doesn't
+  matter), for example `AEA-L2-EN` or `AEA-L2-ES`; each finds its school
+  among those you can see. A code that isn't there is `422 unknown_course`
+  (listed), and nothing is sent.
+- A school where the student has no login yet gets one from the
+  student's name and email.
+
+Each line's `result`:
+
+| Status | Meaning |
+|---|---|
+| `enrolled` | Added. `lms_enrollment_id`, `login` (`new` or `existing`), `email_sent`, and `warnings`. |
+| `already_enrolled` | The student is still in that course (active or in progress), so no second run is made; `warnings` says so. Treat it as done. |
+| `refused` | Not done; `message` says why: the EAN isn't the student's in NexusLMS, or the course can't take students (draft or archived). |
+
+**Warnings, never refusals.** Enrollment rules don't stop a change order;
+each one becomes a line in `warnings`: an earlier run of the course
+(removed, completed, expired), prerequisites not met (the course stays
+locked until they are), the course's order rules (for example MMPI
+without a Level III or IV class), and a new login made at that school.
+Show them to Ops with the result.
+
+**Email** is each school's choice (School Settings → Email → Emails to
+students, **off** unless turned on). When it's off and the change order
+made a new login, a warning says the student needs their sign-in details.
 
 ### When a student is switched off or on
 

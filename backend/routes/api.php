@@ -88,6 +88,8 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     // Round 11 (NexusLMS intent/32 decisions 141-150): revoke enrollments, switch a student off or on.
     Route::post('/students/{dmzId}/revoke', [ConsoleStudentController::class, 'revoke']);
     Route::post('/students/{dmzId}/activate', [ConsoleStudentController::class, 'activate']);
+    // 2026-12-18: change orders (CCO) add courses under the student's EAN.
+    Route::post('/students/{dmzId}/enroll', [ConsoleStudentController::class, 'enroll']);
     Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
     Route::get('/enrollments', [ReadController::class, 'enrollments']);
     Route::get('/answers', [ReadController::class, 'answers']);

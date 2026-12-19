@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Controllers\Console\ReadController;
 use App\Models\AuditEntry;
+use App\Models\Catalog;
 use App\Models\EnrollmentRequest;
 use App\Models\Person;
 use App\Models\SchoolStudent;
@@ -31,7 +32,7 @@ class StudentRequests
 {
     public const KIND = 'students';
 
-    public const LINE_TYPES = ['enrollment_revoke', 'student_status'];
+    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status'];
 
     /** The console's removal reason categories (LEXaiNOVA SOP v1.0, user 2026-12-17). */
     public const CATEGORIES = ['group_leader_request', 'dropout_no_show', 'suspended_disciplinary', 'course_not_required', 'other'];
@@ -79,6 +80,62 @@ class StudentRequests
         }
 
         return $this->send($access, $person, $body, $lines, 'student_revoke_sent');
+    }
+
+    /**
+     * POST /v1/console/students/{id}/enroll (user 2026-12-18): a change order
+     * (CCO) adds courses by their exact NexusLMS course code, under an EAN
+     * the student already has; a CCO changes an order, never opens one. The
+     * code finds its school among the console's; NexusLMS applies each line
+     * and answers enrolled or already_enrolled with warnings (never refusing
+     * on enrollment rules), or refused (the EAN, a course closed to students).
+     *
+     * @return array{0: int, 1: array}
+     */
+    public function enroll(ConsoleAccess $access, Person $person, array $body): array
+    {
+        $ean = mb_strtoupper(trim((string) $body['ean']));
+        $order = ReadController::enrollmentQuery($access)->where('enrollments.person_id', $person->id)
+            ->whereRaw('upper(enrollments.ean) = ?', [$ean])->orderBy('enrollments.id')->first();
+        if (! $order) {
+            return [422, ['error' => 'unknown_ean', 'ean' => $body['ean'], 'message' => 'This EAN is not one of the student\'s that you may see. A change order changes an existing order; it never opens a new one.']];
+        }
+        $everySchool = $access->scopes->contains(fn ($sc) => $sc->school_id === null);
+        $schools = $access->scopes->pluck('school_id')->filter()->map(fn ($id) => (int) $id)->all();
+        $catalogs = Catalog::with('school')->get()->filter(fn ($c) => $c->school && ($everySchool || in_array((int) $c->school_id, $schools, true)));
+        $logins = SchoolStudent::where('person_id', $person->id)->get();
+        $email = $person->contacts()->where('kind', 'email')->orderBy('id')->value('value');
+        $lines = [];
+        $unknown = [];
+        foreach (array_values(array_unique(array_map(fn ($c) => mb_strtoupper(trim((string) $c)), $body['course_codes']))) as $code) {
+            $hits = [];
+            foreach ($catalogs as $catalog) {
+                foreach ($catalog->data['courses'] ?? [] as $course) {
+                    if (mb_strtoupper((string) ($course['code'] ?? '')) === $code) {
+                        $hits[] = [$catalog, $course];
+                    }
+                }
+            }
+            if (count($hits) !== 1) {
+                $unknown[] = $code;
+
+                continue;
+            }
+            [$catalog, $course] = $hits[0];
+            $login = $logins->firstWhere('school_id', $catalog->school_id);
+            $lines[] = array_filter([
+                'school_id' => $catalog->school->uid, 'type' => 'enrollment_add', 'course_id' => (int) $course['id'], 'course_code' => $course['code'],
+                'lms_user_id' => $login ? (int) $login->lms_user_id : null,
+                // A school where the student has no login yet: NexusLMS makes one from these.
+                'email' => $login ? null : $email, 'first_name' => $login ? null : $person->first_name, 'last_name' => $login ? null : $person->last_name,
+                'ean' => $order->ean, 'company_id' => $order->company_id ?? Catalogs::RETAIL,
+            ], fn ($v) => $v !== null);
+        }
+        if ($unknown !== []) {
+            return [422, ['error' => 'unknown_course', 'course_codes' => $unknown, 'message' => 'No course with these codes at a school you may see (or the code is at more than one).']];
+        }
+
+        return $this->send($access, $person, $body + ['ean' => $order->ean], $lines, 'student_enroll_sent');
     }
 
     /**
@@ -157,6 +214,7 @@ class StudentRequests
         return [
             'receipt' => $r->receipt, 'request_id' => $r->order_id, 'status' => $r->status, 'kind' => $r->kind,
             'reason' => $r->lines[0]['reason'] ?? null, 'reason_category' => $r->lines[0]['reason_category'] ?? null,
+            'ean' => $r->lines[0]['ean'] ?? null,
             'requested_by' => $r->requested_by, 'created_at' => $r->created_at?->toIso8601ZuluString(),
             'completed_at' => $r->completed_at?->toIso8601ZuluString(),
             'lines' => collect($r->lines ?? [])->map(fn ($l) => array_filter([
