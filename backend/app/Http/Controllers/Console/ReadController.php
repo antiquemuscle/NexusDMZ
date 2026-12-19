@@ -263,7 +263,7 @@ class ReadController extends ConsoleController
     public static function enrollmentQuery(ConsoleAccess $access): Builder
     {
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
-            ->select('enrollments.*', 'schools.uid as school_uid', 'people.dmz_id');
+            ->select('enrollments.*', 'schools.uid as school_uid', 'schools.name as school_name', 'people.dmz_id');
 
         return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared', 'enrollments.company_code');
     }
@@ -300,6 +300,7 @@ class ReadController extends ConsoleController
         return [
             'id' => (int) $e->id,
             'school' => $e->school_uid,
+            'school_name' => $e->school_name ?? null,
             'lms_enrollment_id' => (int) $e->lms_enrollment_id,
             'dmz_student_id' => $e->dmz_id,
             'company_id' => $e->company_id,
@@ -312,11 +313,29 @@ class ReadController extends ConsoleController
             'course' => ['lms_course_id' => (int) $e->lms_course_id, 'code' => $e->course_code, 'title' => $e->course_title],
             'status' => $e->status,
             'final_score' => $e->final_score === null ? null : (float) $e->final_score,
+            // How far the student is (user, 2026-12-19): the course's top-level steps done of all of them.
+            'progress_pct' => self::percent($e),
+            'steps_completed' => isset($e->steps_completed) ? (int) $e->steps_completed : null,
+            'steps_total' => isset($e->steps_total) ? (int) $e->steps_total : null,
+            'progress_at' => self::time($e->progress_at ?? null),
             'enrolled_at' => self::time($e->enrolled_at),
             'expires_at' => self::time($e->expires_at),
             'status_at' => self::time($e->status_at),
             'certificates' => $certificates[$e->school_id.':'.$e->lms_enrollment_id] ?? [],
         ];
+    }
+
+    /** 0-100: a completed course is 100; otherwise steps done of all steps; null until NexusLMS has reported it. */
+    private static function percent(object $e): ?int
+    {
+        if ($e->status === 'completed') {
+            return 100;
+        }
+        if (! isset($e->steps_total, $e->steps_completed)) {
+            return null;
+        }
+
+        return (int) $e->steps_total === 0 ? 0 : (int) min(100, floor(100 * (int) $e->steps_completed / (int) $e->steps_total));
     }
 
     /** The company a code is mapped to at the Sun (round 8), remembered for the request. */

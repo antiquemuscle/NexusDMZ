@@ -252,7 +252,8 @@ position it has already handed out, so nothing is missed between reads.
 | `group.joined` | `lms_group_id`, `group_name` | The student joined the group. `company_id` on the item is the group's company. A student is in one group at a time per school, so joining closes their previous one. |
 | `group.left` | `lms_group_id` | The student left the group. |
 | `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `status`, `enrolled_at`, `expires_at` | A new enrollment. |
-| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100 or null), `expires_at` | Keep the status with the latest `occurred_at`. An older change can arrive after a newer one. |
+| `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100 or null), `expires_at`; since 2026-12-19 also `steps_completed`, `steps_total` | Keep the status with the latest `occurred_at`. An older change can arrive after a newer one. |
+| `enrollment.progress` (2026-12-19) | `lms_enrollment_id`, `steps_completed`, `steps_total` | The student finished (or a reset undid) a step. Keep the counts with the latest `occurred_at`. See 8.7 for what a step is. |
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` | One question asked and answered. |
 | `certificate.changed` (2026-12-14; details 2026-12-15) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at`; from NexusLMS intent/37 also `version`, `certificate_name`, `course_code`, `course_title`, `completed_on`, `instructor`, `ean`, `official_sha256`, `redacted` (`sha256`, `size`, `content_type`, `fields_redacted`) | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
 | `license.changed` (2026-12-14) | `lms_license_id`, `state`, `number`, `expires_on`, `is_home`, `shared`, `agreement_version` | A license the student shared with their employers. Upsert by `lms_license_id`. When the student stops sharing it, the item carries only `lms_license_id` and `withdrawn: true`: **delete the license you hold.** |
@@ -436,6 +437,23 @@ group they are in). An unshared course stays hidden from every other
 company, whatever permission the student gave before. Answers and feed
 items of a course follow the same rule. The flag changes with
 `enrollment.sharing_changed` feed items.
+
+**`school_name`, `progress_pct`, `steps_completed`, `steps_total`,
+`progress_at` (2026-12-19):** the school's name beside its `school` ID,
+and how far the student is. A **step** is one top-level item of the
+course's path: a lesson, an exam, an assignment, an identity check or a
+page. Course completion itself is not a step. A step on an exam path the
+student didn't need to take counts as done, as the student sees it.
+`progress_pct` is a whole number, 0–100: `steps_completed` out of
+`steps_total`, rounded down, so 100 means every step is done. A course
+with `status: "completed"` is always 100. It is `null` (with the step
+counts) until NexusLMS has reported the enrollment's progress.
+`progress_at` is when it last changed.
+
+```json
+{ "school": "01m8…", "school_name": "AeA Federal", "status": "in_progress",
+  "progress_pct": 37, "steps_completed": 3, "steps_total": 8, "progress_at": "2026-12-19T15:02:11Z" }
+```
 
 ### 8.8 `GET /v1/console/answers`
 

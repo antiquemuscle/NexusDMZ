@@ -72,19 +72,29 @@ final class EventTypes
                 'course_title' => ['nullable', 'string', 'max:255'],
                 'company_id' => ['nullable', 'string', 'max:64'],
                 'lms_group_id' => ['nullable', 'integer'],
-                'ean' => ['nullable', 'string', 'max:32'],
+                'ean' => ['nullable', 'string', 'max:64'],
                 'shared' => ['nullable', 'boolean'],
                 'status' => ['required', 'string', 'max:30'],
                 'enrolled_at' => ['nullable', 'date'],
                 'expires_at' => ['nullable', 'date'],
+                'steps_completed' => ['nullable', 'integer', 'min:0'],
+                'steps_total' => ['nullable', 'integer', 'min:0'],
             ],
             'enrollment.status_changed' => $student + [
                 'lms_enrollment_id' => ['required', 'integer'],
                 'status' => ['required', 'string', 'max:30'],
                 'final_score' => ['nullable', 'numeric', 'between:0,100'],
                 'expires_at' => ['nullable', 'date'],
-                'ean' => ['nullable', 'string', 'max:32'],
+                'ean' => ['nullable', 'string', 'max:64'],
                 'shared' => ['nullable', 'boolean'],
+                'steps_completed' => ['nullable', 'integer', 'min:0'],
+                'steps_total' => ['nullable', 'integer', 'min:0'],
+            ],
+            // User 2026-12-19: how far the student is, the course's top-level steps done of all of them.
+            'enrollment.progress' => $student + [
+                'lms_enrollment_id' => ['required', 'integer'],
+                'steps_completed' => ['required', 'integer', 'min:0', 'lte:steps_total'],
+                'steps_total' => ['required', 'integer', 'min:0'],
             ],
             // NexusLMS intent/34 stage 5: the student's consent on one course (null = the school does not ask).
             'enrollment.sharing_changed' => $student + [

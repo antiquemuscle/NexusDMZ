@@ -153,6 +153,7 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                     ],
                 );
                 DB::table('enrollment_history')->insert(['enrollment_id' => $enrollment->id, 'status' => $p['status'], 'at' => $at, 'created_at' => now(), 'updated_at' => now()]);
+                self::progress($enrollment, $p, $at);
 
                 return null;
 
@@ -175,7 +176,17 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                     // A school that started asking: the flag arrives with the next change.
                     $enrollment->update(['shared' => (bool) $p['shared']]);
                 }
+                self::progress($enrollment, $p, $at);
                 DB::table('enrollment_history')->insert(['enrollment_id' => $enrollment->id, 'status' => $p['status'], 'final_score' => $p['final_score'] ?? null, 'at' => $at, 'created_at' => now(), 'updated_at' => now()]);
+
+                return null;
+
+            case 'enrollment.progress':
+                $enrollment = Enrollment::where('school_id', $event->school_id)->where('lms_enrollment_id', $p['lms_enrollment_id'])->first();
+                if (! $enrollment) {
+                    return 'unknown_enrollment';
+                }
+                self::progress($enrollment, $p, $at);
 
                 return null;
 
@@ -248,5 +259,16 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
         }
 
         return 'unknown_type';
+    }
+
+    /** Steps done of the course's steps, when the event carries them; an older count arriving late changes nothing. */
+    private static function progress(Enrollment $enrollment, array $p, $at): void
+    {
+        if (! isset($p['steps_completed'], $p['steps_total'])) {
+            return; // an older NexusLMS
+        }
+        if (! $enrollment->progress_at || $at->gte($enrollment->progress_at)) {
+            $enrollment->update(['steps_completed' => (int) $p['steps_completed'], 'steps_total' => (int) $p['steps_total'], 'progress_at' => $at]);
+        }
     }
 }

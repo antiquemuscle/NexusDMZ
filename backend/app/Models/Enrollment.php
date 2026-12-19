@@ -13,7 +13,7 @@ class Enrollment extends Model
 
     protected function casts(): array
     {
-        return ['enrolled_at' => 'datetime', 'expires_at' => 'datetime', 'status_at' => 'datetime', 'shared' => 'boolean', 'shared_at' => 'datetime'];
+        return ['enrolled_at' => 'datetime', 'expires_at' => 'datetime', 'status_at' => 'datetime', 'shared' => 'boolean', 'shared_at' => 'datetime', 'progress_at' => 'datetime'];
     }
 
     protected static function booted(): void

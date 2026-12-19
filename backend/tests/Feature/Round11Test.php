@@ -99,6 +99,27 @@ class Round11Test extends IntakeTestCase
         $this->assertCount(4, $this->asConsole('GET', '/v1/console/enrollments')->json('data'));
     }
 
+    /** User 2026-12-19: progress and the school's name on each enrollment, for Command Center. */
+    public function test_enrollments_carry_progress_and_the_school_name(): void
+    {
+        $at = fn (int $min) => now()->subMinutes($min)->toIso8601String();
+        $this->events([
+            ['id' => 'p1', 'type' => 'enrollment.progress', 'occurred_at' => $at(10), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 900, 'steps_completed' => 3, 'steps_total' => 8]],
+            // An older count arriving late changes nothing.
+            ['id' => 'p0', 'type' => 'enrollment.progress', 'occurred_at' => $at(20), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 900, 'steps_completed' => 1, 'steps_total' => 8]],
+            ['id' => 'p2', 'type' => 'enrollment.status_changed', 'occurred_at' => $at(5), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 901, 'status' => 'completed', 'steps_completed' => 5, 'steps_total' => 6]],
+        ]);
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            ['id' => 'bad', 'type' => 'enrollment.progress', 'occurred_at' => $at(1), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 900, 'steps_completed' => 9, 'steps_total' => 8]],
+        ]])->assertOk()->assertJsonPath('results.0.status', 'rejected');
+
+        $rows = collect($this->asConsole('GET', "/v1/console/enrollments?student={$this->dmzId}")->assertOk()->json('data'))->keyBy('lms_enrollment_id');
+        $this->assertSame([37, 3, 8], [$rows[900]['progress_pct'], $rows[900]['steps_completed'], $rows[900]['steps_total']]);
+        $this->assertSame(100, $rows[901]['progress_pct'], 'a completed course is 100');
+        $this->assertNull($rows[902]['progress_pct'], 'not reported yet');
+        $this->assertSame($this->school->name, $rows[900]['school_name']);
+    }
+
     /** The whole trip on the Sun: console → inbox → NexusLMS → results; then NexusLMS's student.status. */
     public function test_a_revoke_with_deactivation_goes_to_nexuslms_and_its_answers_come_back(): void
     {
