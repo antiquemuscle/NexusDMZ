@@ -20,7 +20,7 @@ class AdminLevel
         'dashboard' => ['', 'sun.overview'], 'oversight' => ['oversight', 'sun.overview'],
         'reports' => ['reports', 'sun.reports'], 'exports' => ['exports', 'sun.reports'],
         'schools' => ['schools', 'sun.schools'], 'consoles' => ['consoles', 'sun.consoles'], 'satellites' => ['satellites', 'sun.satellites'],
-        'enrollments' => ['enrollments', 'sun.enrollments'], 'reviews' => ['reviews', 'sun.enrollments'], 'invitations' => ['invitations', 'sun.enrollments'],
+        'enrollments' => ['enrollments', 'sun.enrollments'], 'reviews' => ['reviews', 'sun.enrollments'], 'order-reviews' => ['order-reviews', 'sun.order_reviews'], 'invitations' => ['invitations', 'sun.enrollments'],
         'companies' => ['companies', 'sun.companies'], 'hubs' => ['hubs', 'sun.hubs'],
         'alerts' => ['alerts', 'sun.alerts'], 'people' => ['people', 'sun.students'],
         'audit' => ['audit', 'sun.audit'], 'levels' => ['levels', 'sun.levels'],

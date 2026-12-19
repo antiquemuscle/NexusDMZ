@@ -2,6 +2,7 @@
 
 namespace App\Services\Enroll;
 
+use App\Models\AuditEntry;
 use App\Models\Catalog;
 use App\Models\CompanyCode;
 use App\Models\EnrollmentRequest;
@@ -12,6 +13,7 @@ use App\Models\School;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 /**
@@ -20,11 +22,18 @@ use Illuminate\Support\Str;
  *
  * Each line is checked at once against the platform key's schools and the
  * school's catalog: school allowed and known, course or package published,
- * company known, required fields present, values in their format. Lines
- * that fail are refused with a code; the others are accepted and wait for
- * the Sun's next push to collect them. Sensitive values are encrypted and
- * kept only until then (decision 64). The answer is a receipt; the same
- * idempotency key with the same body answers the same receipt.
+ * company known, required fields present, values in their format. Values
+ * are put in their field's form first where that can be worked out (best
+ * guess, user 2026-12-19: case, state names, phones, SSNs, dates).
+ *
+ * Every line either goes on or waits for review (user, 2026-12-19): a line
+ * with anything still wrong is held, with all its problems, for Command
+ * Center to correct and resubmit (OrderReviews); the order's other lines go
+ * on. Accepted lines wait for the Sun's next push to collect them.
+ * Sensitive values are encrypted and kept only until then (decision 64), or
+ * with a held line until its review closes; a wrong one is never kept. The
+ * answer is a receipt; the same idempotency key with the same body answers
+ * the same receipt.
  */
 class EnrollmentIntake
 {
@@ -32,12 +41,26 @@ class EnrollmentIntake
 
     public const CYCLES = 'cycles';
 
-    public function __construct(private Catalogs $catalogs, private Invitations $invitations) {}
+    /** The line's own fields, as kept and handed up. */
+    public const LINE_KEYS = ['school_id', 'type', 'course_id', 'course_code', 'language', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'company_id', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id', 'ean'];
+
+    public function __construct(private Catalogs $catalogs, private Invitations $invitations, private OrderReviews $reviews) {}
 
     /** @return array{0: int, 1: array} HTTP status and body */
     public function accept(PlatformKey $key, array $body): array
     {
-        $platform = $key->platform;
+        return $this->acceptFor($key->platform, $body);
+    }
+
+    /**
+     * An order for a platform: from its key, or resubmitted from a review
+     * by Command Center ($by, the console user; nothing is kept when a line
+     * still has a problem: the console is answered 422 with them).
+     *
+     * @return array{0: int, 1: array}
+     */
+    public function acceptFor(Platform $platform, array $body, ?string $by = null, ?string $invitationUid = null): array
+    {
         $hash = hash('sha256', json_encode(self::canonical($body)));
         $existing = EnrollmentRequest::where('platform_id', $platform->id)->where('idempotency_key', $body['idempotency_key'])->first();
         if ($existing) {
@@ -46,27 +69,39 @@ class EnrollmentIntake
                 : [409, ['error' => 'idempotency_conflict', 'message' => 'This idempotency key was used before with a different body.']];
         }
 
-        // Round 5: an order made from an invitation (decision 101).
+        // Round 5: an order made from an invitation (decision 101). One that
+        // can't be used holds its lines for review (user, 2026-12-19).
         $invitation = null;
+        $invitationProblem = null;
         if (filled($body['invitation_id'] ?? null)) {
             [$invitation, $error] = $this->invitations->forOrder($platform, (string) $body['invitation_id']);
             if ($error) {
-                return [422, $error];
+                $invitationProblem = ['code' => (string) ($error['error'] ?? 'invitation'), 'message' => (string) ($error['message'] ?? 'The invitation can not be used.'), 'key' => 'invitation_id'];
             }
         }
+        $orderEan = is_scalar($body['ean'] ?? null) ? trim((string) $body['ean']) : null;
 
         $allowed = $platform->school_uids ?? [];
-        $schools = School::whereIn('uid', collect($body['line_items'])->pluck('school_id')->unique())->get()->keyBy('uid');
+        $items = array_values(array_map(fn ($it) => is_array($it) ? $it : [], (array) $body['line_items']));
+        $schools = School::whereIn('uid', collect($items)->pluck('school_id')->filter(fn ($u) => is_string($u))->map(fn ($u) => trim($u))->unique())->get()->keyBy('uid');
         $catalogs = Catalog::whereIn('school_id', $schools->pluck('id'))->get()->keyBy('school_id');
         $lines = [];
         $sensitive = [];
         $results = [];
-        foreach (array_values($body['line_items']) as $i => $item) {
+        $held = []; // index => [problems, secret, sensitive keys, adjusted]
+        foreach ($items as $i => $item) {
+            [$item, $adjusted, $problems] = self::tidy($item);
             // The order's EAN is every line's unless a line names its own; none = RETAIL (user, 2026-12-10).
-            if (! filled($item['ean'] ?? null) && filled($body['ean'] ?? null)) {
-                $item['ean'] = $body['ean'];
+            if (! filled($item['ean'] ?? null) && filled($orderEan)) {
+                $item['ean'] = $orderEan;
+                if (strlen($orderEan) > 32 || ! preg_match('/^[A-Za-z0-9._-]+$/', $orderEan)) {
+                    $problems[] = ['code' => 'invalid', 'message' => 'The EAN may have letters, digits, dots, dashes and underscores, at most 32.', 'key' => 'ean'];
+                }
             }
-            $school = $schools->get($item['school_id']);
+            if ($invitationProblem) {
+                $problems[] = $invitationProblem;
+            }
+            $school = $schools->get($item['school_id'] ?? '');
             $catalog = $school ? $catalogs->get($school->id) : null;
             if ($invitation) {
                 $item['company_id'] = $invitation->company_id; // the invitation's company
@@ -90,53 +125,167 @@ class EnrollmentIntake
             // Routing (AEA-REF-ROUTE-001, user 2026-12-13): a course named by its code and language.
             $routed = $this->route($item, $school, $catalog, $platform);
             if (isset($routed['refusal'])) {
-                $lines[] = ['index' => $i] + array_intersect_key($item, array_flip(['school_id', 'type', 'course_code', 'language', 'email']));
-                $results[] = ['index' => $i, 'status' => 'refused'] + $routed['refusal'];
+                $problems[] = $routed['refusal'];
+            } else {
+                $item = $routed['item'];
+            }
+            [$line, $secret, $lineProblems, $keys, $fixed] = $this->line($i, $item, in_array($item['school_id'] ?? null, $allowed, true), $school, $catalog, isset($routed['refusal']));
+            $problems = array_merge($problems, $lineProblems);
+            $adjusted = array_values(array_unique(array_merge($adjusted, $fixed)));
+            if ($invitation && $problems === [] && ($problem = Invitations::lineProblem($invitation, $item))) {
+                $problems[] = $problem;
+            }
+            $lines[] = $line;
+            if ($problems !== []) {
+                $held[$i] = [self::unique($problems), $secret, $keys, $adjusted];
+                $results[] = ['index' => $i, 'status' => 'held'];
 
                 continue;
             }
-            $item = $routed['item'];
-            [$line, $secret, $refusal] = $this->line($i, $item, in_array($item['school_id'], $allowed, true), $school, $catalog);
-            if ($invitation && ! $refusal && ($problem = Invitations::lineProblem($invitation, $item))) {
-                [$secret, $refusal] = [[], $problem];
-            }
-            $lines[] = $line;
             if ($secret !== []) {
                 $sensitive[$i] = $secret;
             }
-            $results[] = ['index' => $i, 'status' => $refusal ? 'refused' : 'accepted'] + ($refusal ?? []);
+            $results[] = ['index' => $i, 'status' => 'accepted'] + ($adjusted === [] ? [] : ['adjusted' => $adjusted]);
         }
 
         // The order's rules (the bundled MMPI-3 only with Level III or a renewal; the retail one never with them).
         foreach ($this->orderRules($lines, $results, $catalogs, $schools) as $i => $refusal) {
-            $results[$i] = ['index' => $i, 'status' => 'refused'] + $refusal;
+            $held[$i] = [[$refusal], $sensitive[$i] ?? [], array_fill_keys(array_keys($sensitive[$i] ?? []), 'on_file'), $results[$i]['adjusted'] ?? []];
+            $results[$i] = ['index' => $i, 'status' => 'held'];
             unset($sensitive[$i]);
         }
 
-        $refused = collect($results)->where('status', 'refused');
-        if ($refused->count() === count($results) && $refused->every(fn ($r) => $r['code'] === 'school_not_allowed')) {
+        // A key that may enroll into none of the schools named is refused outright: nothing to review.
+        if ($held !== [] && count($held) === count($results) && collect($held)->every(fn ($h) => collect($h[0])->every(fn ($p) => $p['code'] === 'school_not_allowed'))) {
             return [403, ['error' => 'school_not_allowed', 'message' => 'Your key may not enroll into the schools named.']];
         }
+        // Command Center's resubmission is taken whole or not at all.
+        if ($by !== null && $held !== []) {
+            return [422, ['error' => 'invalid', 'message' => 'The line still has problems; nothing was sent.',
+                'problems' => array_values(array_merge(...array_map(fn ($h) => $h[0], $held)))]];
+        }
 
-        $request = DB::transaction(fn () => EnrollmentRequest::create([
-            'receipt' => 'enr_'.Str::lower((string) Str::ulid()),
-            'platform_id' => $platform->id,
-            'idempotency_key' => $body['idempotency_key'],
-            'body_hash' => $hash,
-            'order_id' => $body['order_id'],
-            'source' => $body['source'] ?? null,
-            'purchaser' => $body['purchaser'] ?? null,
-            'status' => $refused->count() === count($results) ? 'refused' : 'received',
-            'lines' => $lines,
-            'sensitive' => $sensitive === [] ? null : Crypt::encryptString(json_encode($sensitive)),
-            'results' => $results,
-            'invitation_uid' => $invitation?->uid,
-        ]));
+        $request = DB::transaction(function () use ($platform, $body, $hash, $lines, $sensitive, $results, $held, $invitation, $invitationUid) {
+            foreach ($held as $i => [$problems]) {
+                // The first problem's code and hints (a wrong school's ID and course), and every problem's message.
+                $results[$i] += ['message' => 'Held for review: '.OrderReviews::summary($problems)] + $problems[0];
+            }
+            $request = EnrollmentRequest::create([
+                'receipt' => 'enr_'.Str::lower((string) Str::ulid()),
+                'platform_id' => $platform->id,
+                'idempotency_key' => $body['idempotency_key'],
+                'body_hash' => $hash,
+                'order_id' => $body['order_id'],
+                'source' => $body['source'] ?? null,
+                'purchaser' => $body['purchaser'] ?? null,
+                'status' => count($held) === count($results) ? 'held' : 'received',
+                'lines' => $lines,
+                'sensitive' => $sensitive === [] ? null : Crypt::encryptString(json_encode($sensitive)),
+                'results' => $results,
+                'invitation_uid' => $invitation?->uid ?? $invitationUid,
+            ]);
+            foreach ($held as $i => [$problems, $secret, $keys, $adjusted]) {
+                $review = OrderReviews::open($request, $i, 'intake', $problems, array_diff_key($lines[$i], ['sensitive_keys' => 1]), $secret, $keys, $adjusted);
+                $results[$i]['review'] = $review->uid;
+                AuditEntry::record('order_review_opened', "review {$review->uid}", ['order_id' => $request->order_id, 'stage' => 'intake', 'codes' => array_column($problems, 'code')], $platform->name);
+            }
+            $request->update(['results' => $results]);
+            $this->reviews->reconcile($request);
+
+            return $request;
+        });
         if ($invitation) {
             $this->invitations->submitted($invitation, $request->receipt, $request->status);
         }
 
         return [202, $this->receipt($request)];
+    }
+
+    /**
+     * The line's own fields in their form (best guess, user 2026-12-19),
+     * then checked as the order's format says. A field that can't be made
+     * right is a problem, with its key; its value stays as sent.
+     *
+     * @return array{0: array, 1: list<string>, 2: list<array>} the line, keys reformatted, problems
+     */
+    public static function tidy(array $item): array
+    {
+        $adjusted = [];
+        $set = function (string $k, mixed $v) use (&$item, &$adjusted) {
+            if ($v !== $item[$k]) {
+                $item[$k] = $v;
+                $adjusted[] = $k;
+            }
+        };
+        foreach (['school_id', 'course_code', 'first_name', 'last_name', 'company_id', 'ean', 'seat_id', 'store_line_id', 'class_purchased'] as $k) {
+            if (isset($item[$k]) && is_string($item[$k])) {
+                $set($k, trim(preg_replace('/\s+/u', ' ', $item[$k])));
+            }
+        }
+        foreach (['type', 'language', 'email'] as $k) {
+            if (isset($item[$k]) && is_string($item[$k])) {
+                $set($k, mb_strtolower(trim($item[$k])));
+            }
+        }
+        if (isset($item['language'])) {
+            $set('language', ['english' => 'en', 'eng' => 'en', 'spanish' => 'es', 'español' => 'es', 'espanol' => 'es', 'spa' => 'es'][$item['language']] ?? $item['language']);
+        }
+        foreach (['course_id', 'quantity', 'extension_days', 'lms_group_id'] as $k) {
+            if (isset($item[$k]) && is_string($item[$k]) && preg_match('/^\s*\d+\s*$/', $item[$k])) {
+                $set($k, (int) trim($item[$k]));
+            }
+        }
+        if (isset($item['phone']) && is_scalar($item['phone']) && ! FieldRules::empty($item['phone'])) {
+            if (($p = FieldRules::phone($item['phone'])) !== null) {
+                $set('phone', $p);
+            }
+        }
+        if (isset($item['state']) && is_string($item['state']) && ($code = States::code($item['state'])) !== null) {
+            $set('state', $code);
+        }
+        foreach ($item as $k => $v) {
+            if ($v === '' && in_array($k, self::LINE_KEYS, true)) {
+                $item[$k] = null; // an empty field is no value
+            }
+        }
+
+        $v = Validator::make($item, [
+            'school_id' => ['required', 'string', 'size:26'],
+            'type' => ['required', 'in:'.implode(',', self::TYPES)],
+            'course_id' => ['nullable', 'integer'],
+            'course_code' => ['nullable', 'string', 'max:64'],
+            'language' => ['nullable', 'in:en,es'],
+            'quantity' => ['required_if:type,group_seats', 'nullable', 'integer', 'min:1', 'max:10000'],
+            'extension_days' => ['nullable', 'integer', 'min:1'],
+            'email' => ['required', 'email', 'max:255'],
+            'first_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'state' => ['nullable', 'string', 'max:50'],
+            'company_id' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'ean' => ['nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'lms_group_id' => ['nullable', 'integer', 'min:1'],
+            'seat_id' => ['nullable', 'string', 'regex:/^seat_[0-9a-z]{26}$/'],
+            'profile' => ['nullable', 'array', 'max:100'],
+        ]);
+        $problems = [];
+        foreach ($v->errors()->messages() as $key => $messages) {
+            $problems[] = ['code' => 'invalid', 'message' => $messages[0], 'key' => $key];
+        }
+        if (isset($item['phone']) && ! FieldRules::empty($item['phone']) && FieldRules::phone($item['phone']) === null) {
+            $problems[] = ['code' => 'invalid', 'message' => 'The phone must be a US number with its area code: (###)###-####.', 'key' => 'phone'];
+        }
+        if (isset($item['profile']) && ! is_array($item['profile'])) {
+            $item['profile'] = [];
+        }
+
+        return [$item, $adjusted, $problems];
+    }
+
+    /** @param list<array> $problems  the same problem once */
+    private static function unique(array $problems): array
+    {
+        return array_values(collect($problems)->unique(fn ($p) => ($p['code'] ?? '').'|'.($p['key'] ?? '').'|'.($p['message'] ?? ''))->all());
     }
 
     /**
@@ -240,18 +389,54 @@ class EnrollmentIntake
         return $refusals;
     }
 
-    /** @return array{0: array, 1: array, 2: ?array} the line without sensitive values, its sensitive values, a refusal */
-    private function line(int $i, array $item, bool $allowed, ?School $school, ?Catalog $catalog): array
+    /**
+     * One line checked against its school. Every problem is collected (a
+     * review shows them all at once), profile values put in their field's
+     * form first. A sensitive value that is wrong is not kept ("reenter").
+     *
+     * @return array{0: array, 1: array, 2: list<array>, 3: array<string, string>, 4: list<string>}
+     *                                                                                              the line without sensitive values, its good sensitive values, problems, sensitive keys (on_file|reenter), profile keys reformatted
+     */
+    private function line(int $i, array $item, bool $allowed, ?School $school, ?Catalog $catalog, bool $routedAway = false): array
     {
         $fields = collect($catalog?->data['fields'] ?? [])->keyBy('key');
-        $profile = (array) ($item['profile'] ?? []);
+        $profile = is_array($item['profile'] ?? null) ? $item['profile'] : [];
+        $problems = [];
         $secret = [];
+        $keys = [];
         $plain = [];
+        $fixed = [];
         foreach ($profile as $k => $v) {
-            if ($fields->get($k)['sensitive'] ?? false) {
-                $secret[$k] = $v;
+            $k = (string) $k;
+            $field = $fields->get($k);
+            // Without the school's field list, every value is kept as sensitive: none is shown.
+            $isSensitive = $field ? (bool) ($field['sensitive'] ?? false) : true;
+            $value = $v;
+            if (! $field) {
+                if ($catalog) {
+                    $problems[] = ['code' => 'invalid_value', 'message' => 'This school has no such field.', 'key' => $k];
+                }
+            } elseif (! FieldRules::empty($v)) {
+                [$clean, $why] = FieldRules::normalize($field, $v);
+                if ($why) {
+                    $problems[] = ['code' => 'invalid_value', 'message' => $why, 'key' => $k];
+                    if ($isSensitive) {
+                        $keys[$k] = 'reenter'; // never kept
+
+                        continue;
+                    }
+                } else {
+                    if ($clean !== $v) {
+                        $fixed[] = $k;
+                    }
+                    $value = $clean;
+                }
+            }
+            if ($isSensitive) {
+                $secret[$k] = $value;
+                $keys[$k] = 'on_file';
             } else {
-                $plain[$k] = $v;
+                $plain[$k] = $value;
             }
         }
         $companyId = Catalogs::company($item['company_id'] ?? null);
@@ -262,27 +447,35 @@ class EnrollmentIntake
             $companyId = null;
         }
         $line = ['index' => $i, 'company_id' => $companyId, 'company_code' => $code, 'profile' => $plain, 'sensitive_keys' => array_keys($secret)]
-            + array_intersect_key($item, array_flip(['school_id', 'type', 'course_id', 'quantity', 'extension_days', 'email', 'first_name', 'last_name', 'phone', 'state', 'amount', 'class_purchased', 'store_line_id', 'lms_group_id', 'seat_id', 'ean']));
-        $refuse = fn (string $code, string $message, array $extra = []) => [$line, [], ['code' => $code, 'message' => $message] + $extra];
+            + array_intersect_key($item, array_flip(self::LINE_KEYS));
+        $refuse = function (string $code, string $message, array $extra = []) use (&$problems) {
+            $problems[] = ['code' => $code, 'message' => $message] + $extra;
+        };
 
         if (! $allowed) {
-            return $refuse('school_not_allowed', 'Your key may not enroll into this school.');
+            $refuse('school_not_allowed', 'Your key may not enroll into this school.');
+
+            return [$line, $secret, $problems, $keys, $fixed];
         }
         if (! $school || ! $catalog) {
-            return $refuse('unknown_school', 'This satellite has no catalog for that school.');
+            $refuse('unknown_school', 'This satellite has no catalog for that school.');
+
+            return [$line, $secret, $problems, $keys, $fixed];
         }
-        $type = $item['type'];
-        $courseId = isset($item['course_id']) ? (int) $item['course_id'] : null;
+        $type = $item['type'] ?? null;
+        $courseId = isset($item['course_id']) && is_int($item['course_id']) ? $item['course_id'] : null;
         $data = $catalog->data;
-        if ($type === 'curriculum' || $type === 'bundle') {
+        if ($routedAway) {
+            // the course was named by a code this school doesn't teach: already a problem
+        } elseif ($type === 'curriculum' || $type === 'bundle') {
             if (! in_array($courseId, array_map('intval', array_column($data['packages'] ?? [], 'id')), true)) {
-                return in_array($courseId, array_map('intval', $data['unpublished_package_ids'] ?? []), true)
+                in_array($courseId, array_map('intval', $data['unpublished_package_ids'] ?? []), true)
                     ? $refuse('course_not_published', 'That package is not published.')
                     : $refuse('unknown_course', 'No such package at this school.');
             }
-        } elseif ($type !== 'extension' || $courseId !== null) {
+        } elseif (in_array($type, self::TYPES, true) && ($type !== 'extension' || $courseId !== null)) {
             if (! in_array($courseId, array_map('intval', array_column($data['courses'] ?? [], 'id')), true)) {
-                return in_array($courseId, array_map('intval', $data['unpublished_course_ids'] ?? []), true)
+                in_array($courseId, array_map('intval', $data['unpublished_course_ids'] ?? []), true)
                     ? $refuse('course_not_published', 'That course is not published.')
                     : $refuse('unknown_course', 'No such course at this school.');
             }
@@ -290,58 +483,56 @@ class EnrollmentIntake
         // Company IDs come from LEXaiNOVA (round 5, decisions 94-95); only
         // seats need a group in NexusLMS that carries the company ID.
         if ($type === 'group_seats' && ! in_array($companyId, $this->catalogs->companyIds($catalog), true)) {
-            return $refuse('unknown_company', 'That company is not in the catalog.');
+            $refuse('unknown_company', 'That company is not in the catalog.', ['key' => 'company_id']);
         }
         // Round 6: a named group must be one this DMZ knows at the school (decision 88).
-        if (! empty($item['lms_group_id']) && ! Group::where('school_id', $school->id)->where('lms_group_id', (int) $item['lms_group_id'])->where('status', '!=', 'removed')->exists()) {
-            return $refuse('unknown_group', 'No such group at this school.');
+        if (! empty($item['lms_group_id']) && is_int($item['lms_group_id']) && ! Group::where('school_id', $school->id)->where('lms_group_id', $item['lms_group_id'])->where('status', '!=', 'removed')->exists()) {
+            $refuse('unknown_group', 'No such group at this school.', ['key' => 'lms_group_id']);
         }
         if (! empty($item['seat_id']) && empty($item['lms_group_id'])) {
-            return $refuse('group_required', 'A seat is named with its group (lms_group_id).');
-        }
-        foreach ($profile as $k => $v) {
-            $field = $fields->get($k);
-            if (! $field) {
-                return $refuse('invalid_value', 'This school has no such field.', ['key' => (string) $k]);
-            }
-            if (! FieldRules::empty($v) && ($why = FieldRules::problem($field, $v))) {
-                return $refuse('invalid_value', $why, ['key' => (string) $k]);
-            }
+            $refuse('group_required', 'A seat is named with its group (lms_group_id).', ['key' => 'lms_group_id']);
         }
         if (in_array($type, ['course', 'curriculum', 'bundle'], true)) {
             foreach ($fields as $k => $field) {
                 if (! empty($field['required']) && FieldRules::empty($profile[$k] ?? null)) {
-                    return $refuse('missing_field', ($field['label'] ?? $k).' is required.', ['key' => (string) $k]);
+                    $refuse('missing_field', ($field['label'] ?? $k).' is required.', ['key' => (string) $k]);
+                    if (! empty($field['sensitive'])) {
+                        $keys[(string) $k] = 'reenter';
+                    }
                 }
             }
         }
 
-        return [$line, $secret, null];
+        return [$line, $secret, $problems, $keys, $fixed];
     }
 
     public function receipt(EnrollmentRequest $r): array
     {
+        $lines = OrderReviews::overlay($r, $r->results);
+
         return [
             'receipt' => $r->receipt,
             'idempotency_key' => $r->idempotency_key,
-            'status' => $r->status,
+            'status' => OrderReviews::status($r, $lines),
             'check_again_after' => $this->checkAgainAfter($r),
-            'lines' => array_map(fn ($l) => array_intersect_key($l, array_flip(['index', 'status', 'code', 'message', 'key'])), $r->results),
+            'lines' => array_map(fn ($l) => array_intersect_key($l, array_flip(['index', 'status', 'code', 'message', 'key', 'review', 'problems', 'adjusted', 'receipt'])), $lines),
         ];
     }
 
     /** GET /v1/enroll/orders/{key} */
     public function lookup(EnrollmentRequest $r): array
     {
+        $lines = OrderReviews::overlay($r, $r->results);
+
         return [
             'receipt' => $r->receipt,
             'idempotency_key' => $r->idempotency_key,
-            'status' => $r->status,
+            'status' => OrderReviews::status($r, $lines),
             'check_again_after' => $this->checkAgainAfter($r),
             'received_at' => $r->created_at->toIso8601ZuluString(),
             'collected_at' => $r->collected_at?->toIso8601ZuluString(),
             'completed_at' => $r->completed_at?->toIso8601ZuluString(),
-            'lines' => $r->results,
+            'lines' => $lines,
         ];
     }
 
@@ -354,6 +545,9 @@ class EnrollmentIntake
     {
         if ($r->finished()) {
             return null;
+        }
+        if ($r->status === 'held') {
+            return 900; // every line waits for Command Center: people, not cycles
         }
         $cycles = (array) Setting::get(self::CYCLES, []);
         $push = (int) ($cycles['push_seconds'] ?? 60);

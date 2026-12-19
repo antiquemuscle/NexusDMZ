@@ -10,6 +10,7 @@ use App\Http\Controllers\Console\InvitationController;
 use App\Http\Controllers\Console\PracticalController as ConsolePracticalController;
 use App\Http\Controllers\Console\ReadController;
 use App\Http\Controllers\Console\ReportController;
+use App\Http\Controllers\Console\ReviewController;
 use App\Http\Controllers\Console\SeatController;
 use App\Http\Controllers\Console\StudentController as ConsoleStudentController;
 use App\Http\Controllers\Enroll\EnrollController;
@@ -91,6 +92,11 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     // 2026-12-18: change orders (CCO) add courses under the student's EAN.
     Route::post('/students/{dmzId}/enroll', [ConsoleStudentController::class, 'enroll']);
     Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
+    // 2026-12-19: order review, lines held at this DMZ for Command Center to correct and resubmit, or reject.
+    Route::get('/reviews', [ReviewController::class, 'index']);
+    Route::get('/reviews/{uid}', [ReviewController::class, 'show'])->where('uid', 'rvw_[0-9a-z]{26}');
+    Route::post('/reviews/{uid}/resubmit', [ReviewController::class, 'resubmit'])->where('uid', 'rvw_[0-9a-z]{26}');
+    Route::post('/reviews/{uid}/reject', [ReviewController::class, 'reject'])->where('uid', 'rvw_[0-9a-z]{26}');
     Route::get('/enrollments', [ReadController::class, 'enrollments']);
     Route::get('/answers', [ReadController::class, 'answers']);
     Route::get('/questions', [ReadController::class, 'questions']);

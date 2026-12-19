@@ -43,8 +43,9 @@ class SunInbox
                 $bySchool = [];
                 foreach ($r['lines'] ?? [] as $line) {
                     $res = $results->get($line['index']);
-                    if (($res['status'] ?? 'accepted') === 'refused') {
-                        $refused[] = array_intersect_key($line, array_flip(['index', 'school_id', 'type', 'course_id', 'email'])) + array_intersect_key($res, array_flip(['code', 'message', 'key']));
+                    // A line held for review (user, 2026-12-19) stays at its DMZ, like a refused one; the report points to it.
+                    if (in_array($res['status'] ?? 'accepted', ['refused', 'held'], true)) {
+                        $refused[] = array_intersect_key($line, array_flip(['index', 'school_id', 'type', 'course_id', 'email'])) + array_intersect_key($res, array_flip(['code', 'message', 'key', 'review']));
 
                         continue;
                     }
@@ -86,9 +87,13 @@ class SunInbox
                     ]);
                 }
                 Invitations::inboundUpdated($inbound, self::update($inbound)['status']);
+                OrderReviews::alert((string) $r['order_id'], $satellite?->name ?? ($r['platform'] ?? null), array_map(fn ($l) => [
+                    'school_id' => School::where('uid', $l['school_id'] ?? '')->value('id'), 'course_id' => $l['course_id'] ?? null,
+                    'email' => $l['email'] ?? null, 'message' => $l['message'] ?? null,
+                ], $refused));
                 foreach ($refused as $line) {
                     $this->reports->raise('refused_enrollment', School::where('uid', $line['school_id'] ?? '')->value('id'),
-                        "Enrollment line refused ({$line['code']}): {$line['message']}",
+                        isset($line['review']) ? "Enrollment line held for review ({$line['review']}): {$line['message']}" : "Enrollment line refused ({$line['code']}): {$line['message']}",
                         ['receipt' => $r['receipt'], 'order_id' => $r['order_id'], 'platform' => $r['platform'] ?? null, 'satellite' => $satellite?->name] + $line);
                 }
             });
@@ -145,6 +150,11 @@ class SunInbox
                     RequestUpdate::apply(self::update($item->request)); // written on the Sun itself (round 6)
                 }
                 $byIndex = collect($item->payload['lines'])->keyBy('index');
+                // Lines the school refused go to review at their DMZ (user, 2026-12-19).
+                OrderReviews::alert((string) $item->payload['order_id'], $item->payload['satellite'] ?? null, collect($lines)
+                    ->filter(fn ($l) => ($l['status'] ?? '') === 'refused' && ! in_array($byIndex->get($l['index'] ?? -1)['type'] ?? '', StudentRequests::LINE_TYPES, true))
+                    ->map(fn ($l) => ['school_id' => $school->id, 'course_id' => $byIndex->get($l['index'])['course_id'] ?? null,
+                        'email' => $byIndex->get($l['index'])['email'] ?? null, 'message' => 'The school refused it: '.($l['message'] ?? 'no reason given')])->values()->all());
                 foreach ($lines as $line) {
                     $orig = $byIndex->get($line['index'] ?? -1) ?? [];
                     $ctx = ['receipt' => $item->request->receipt, 'order_id' => $item->payload['order_id'], 'satellite' => $item->payload['satellite'] ?? null, 'index' => $line['index'] ?? null, 'course_id' => $orig['course_id'] ?? null, 'email' => $orig['email'] ?? null];

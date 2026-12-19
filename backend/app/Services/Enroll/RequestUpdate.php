@@ -27,6 +27,8 @@ class RequestUpdate
             'at_school_at' => $r->at_school_at ?? (in_array($status, ['at_school', 'completed', 'partial'], true) ? now() : null),
             'completed_at' => $r->completed_at ?? (in_array($status, EnrollmentRequest::FINISHED, true) ? now() : null),
         ])->save();
+        // A line the school (or the Sun) refused goes to review (user, 2026-12-19).
+        OrderReviews::fromUpdate($r, $item['lines']);
         Invitations::orderUpdated($r->invitation_uid, $status);
         Seats::results($r, $item['lines']);
     }

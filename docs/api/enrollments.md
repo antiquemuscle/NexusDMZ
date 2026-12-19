@@ -229,8 +229,13 @@ For the schools in the student's authorization (the EAN's courses):
 }
 ```
 
-- Lines the satellite can refuse at once come back `"status": "refused"`
-  with a `code` and `message` (section 8). The other lines still go ahead.
+- **Every line either goes on or waits for review** (section 15,
+  2026-12-19). Values are first put in their field's form where that can
+  be worked out (`"SR"` → `"Sr"`, `"TEXAS"` → `"TX"`, phones in any
+  punctuation); an accepted line lists what was reformatted in `adjusted`.
+  A line that still has a problem comes back `"status": "held"` with its
+  first problem's `code` and `key`, every problem in `problems`, and the
+  `review` it waits in. The other lines still go ahead.
 - **Sending the same `idempotency_key` again returns the same receipt**:
   safe to retry after a timeout. The same key with a different body is
   refused (`409 idempotency_conflict`).
@@ -266,11 +271,17 @@ For the schools in the student's authorization (the EAN's courses):
 | `collected` | The Sun has it; sensitive values are gone from the satellite. |
 | `at_school` | Sent to the school(s) in NexusLMS. |
 | `completed` | Every line has its result. |
-| `partial` | Some lines done, some refused. |
-| `refused` | Every line refused. |
+| `partial` | Some lines done, some held for review (or refused). |
+| `held` | Every line waits for review at Command Center (section 15); look again after `check_again_after` (900 s). |
+| `reviewed` | Every held line has been dealt with: see each line. |
+| `refused` | Every line refused (only lines that are not enrollments, from consoles). |
 
 **Line status:** `accepted` (waiting), `enrolled`, `seats_added`,
-`extended`, `refused` (with `code` and `message`).
+`extended`, `held` (waiting for review, with `code`, `message`, `problems`,
+`review`), and once a review closes `resubmitted` (Command Center corrected
+it: `receipt` is the new order's), `superseded` (you sent the student and
+course again: `receipt` is that order's) or `rejected` (`message` is the
+reason).
 
 **How to wait:** the receipt and every lookup carry **`check_again_after`**
 (seconds): wait that long before asking again (`null` once the order is
@@ -302,10 +313,10 @@ login per school, the same email address).
 | `401 unauthenticated` | Missing or wrong key, or the key was revoked. |
 | `403 school_not_allowed` | A line names a school your key may not enroll into (line-level `refused` with this code when other lines are fine). |
 | `409 idempotency_conflict` | The key was used before with a different body. |
-| `422 invalid` | The body is malformed; `errors` lists fields. |
+| `422 invalid` | The order itself is malformed (no `order_id`, `idempotency_key` or `line_items`); `errors` lists fields. A line's own fields never refuse the order: that line is held (section 15). |
 | `429` | Too many requests; wait for `Retry-After`. |
 
-Line `refused` codes: `unknown_school`, `school_not_allowed`,
+Line codes (on `held` lines, and in `problems`): `invalid` (a line field, with `key`), `unknown_invitation` and the other invitation errors (`key` `invitation_id`), `unknown_school`, `school_not_allowed`,
 `unknown_course`, `course_not_published`, `wrong_school` (`school_id`, `course_id`),
 `code_mismatch` (`course_id`), `requires_course` (`requires_any`), `not_with` (`excludes_any`) (section 14), `missing_field` (`key`),
 `invalid_value` (`key`, reason), `unknown_company` (seat lines only since round 5; `RETAIL` is never unknown), `not_invited` (round 5: the line is not one its invitation names, or is for another email), and from the school
@@ -332,7 +343,7 @@ wait = receipt["check_again_after"] or 30
 for _ in range(40):
     time.sleep(wait)
     result = call("GET", f"/v1/enroll/orders/{order['idempotency_key']}")
-    if result["status"] in ("completed", "partial", "refused"):
+    if result["status"] in ("completed", "partial", "refused", "held", "reviewed"):
         break
     wait = result["check_again_after"] or 30
 ```
@@ -344,8 +355,9 @@ for _ in range(40):
 - [ ] Acknowledgements sent `true` only when the student ticked them.
 - [ ] No sensitive value stored, logged or put in a URL.
 - [ ] One request per EAN; EAN as `idempotency_key`; safe retries.
-- [ ] Result looked up until `completed`, `partial` or `refused`; refused
-      lines shown with their message.
+- [ ] Result looked up until `completed`, `partial`, `held`, `reviewed`
+      or `refused`; held lines told to staff ("waiting for review"), not
+      sent again unless corrected.
 - [ ] Waits `check_again_after` seconds between lookups (no fixed interval).
 - [ ] `company_id` on every line; `RETAIL` for a student with no company.
 - [ ] `source: "onboarding"` with the EAN as `order_id` (sponsored lines take it as their `ean`), or `ean` sent explicitly; walk-ins and other sources send `ean` themselves; RETAIL lines have no company.
@@ -636,3 +648,47 @@ school, for example L3 Initial:
 
 Never route to the `licensetocarry` school (Black Forest Reserve); the online
 LTC is `ltc-classroom`.
+
+## 15. Order review (2026-12-19)
+
+Onboarding orders were being refused for one field ("SR" for "Sr", "TEXAS"
+for "TX", a phone in another shape) and the whole enrollment was lost.
+Now:
+
+1. **Best guess first.** Before checking, the satellite puts each value in
+   its field's form when that can be worked out without choosing between
+   two answers:
+   - options matched without regard to case, spaces or dots (`SR.` → `Sr`);
+     a full state name for its code (`Texas`, `TEXAS` → `TX`) when the
+     options are codes;
+   - phones in any punctuation, a leading 1 dropped → `(###)###-####`;
+   - SSNs → `###-##-####`; ZIPs → `#####` or `#####-####` (a 4- or 8-digit
+     ZIP that lost its leading zero gets it back);
+   - dates → `YYYY-MM-DD` from that form, `YYYY/MM/DD`, a date-time, or US
+     `MM/DD/YYYY` (two-digit years are not guessed);
+   - yes/no fields from `yes`/`no`/`true`/`false`/`y`/`n`/`1`/`0`;
+     acknowledgements still only from the student's tick;
+   - on the line: email trimmed and lower-cased, `state` as its code,
+     `language` from `English`/`Spanish`, numbers sent as text.
+   Anything ambiguous (`TE` could be Texas or Tennessee) is not guessed.
+   An accepted line lists the keys it reformatted in `adjusted`.
+2. **Held for review.** A line that still has a problem, of any kind (a
+   value, a missing field, an unknown course or school, an invitation that
+   can't be used, an order rule), is **held** at this satellite with every
+   problem, for Command Center to correct and resubmit or reject. Its other
+   lines go ahead. A sensitive value that was wrong is not kept: it shows as
+   "needs to be re-entered".
+3. **Refused at the school.** A line NexusLMS refuses comes back held for
+   review too, with the school's reason. Its sensitive values went to the
+   school and are not kept: they are entered again.
+4. **Closing.** A held line closes when Command Center resubmits it (a new
+   order for you, `idempotency_key` `review:<review id>`, same `order_id`),
+   when **you send the same student and course again** and it is accepted
+   (the review closes as `superseded`), or when Command Center rejects it
+   with a reason. Look the order up to see which.
+
+What to do on your side: read the answer. A `held` line needs no resend;
+staff can see it is waiting. If you correct the data yourself, send the
+order again with a new `idempotency_key`; the review closes on its own.
+Only a key that may enroll into none of the schools named is still refused
+outright (`403 school_not_allowed`).

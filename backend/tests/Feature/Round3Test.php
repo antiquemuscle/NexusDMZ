@@ -92,7 +92,9 @@ class Round3Test extends IntakeTestCase
         // Round 8 (decision 117): a line with an EAN and no company is not RETAIL; its code is the EAN's first 3 letters.
         $this->assertSame(['ACME', null], array_column($lines, 'company_id'));
         $this->assertSame(['EAN', 'EAN'], array_column($lines, 'company_code'));
-        $this->enroll('POST', '/v1/enroll/orders', $this->order('kean2', [$this->line()]) + ['ean' => 'not an ean!'])->assertStatus(422);
+        // 2026-12-19: a wrong EAN holds the line for review instead of refusing the order.
+        $this->enroll('POST', '/v1/enroll/orders', $this->order('kean2', [$this->line()]) + ['ean' => 'not an ean!'])->assertStatus(202)
+            ->assertJsonPath('status', 'held')->assertJsonPath('lines.0.status', 'held')->assertJsonPath('lines.0.key', 'ean');
     }
 
     public function test_every_onboarding_line_takes_the_order_id_as_its_ean(): void

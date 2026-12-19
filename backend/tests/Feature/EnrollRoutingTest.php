@@ -83,7 +83,8 @@ class EnrollRoutingTest extends IntakeTestCase
             $this->line($this->school, ['course_code' => 'AEA-NOPE']),
             $this->line($this->school, ['course_code' => 'AEA-OC', 'language' => 'es']),            // no Spanish OC here
         ]));
-        $this->assertSame(['accepted', 'accepted', 'refused', 'refused', 'refused', 'refused'], array_column($results, 'status'));
+        // 2026-12-19: a line that can't go on waits for review (held), with its code.
+        $this->assertSame(['accepted', 'accepted', 'held', 'held', 'held', 'held'], array_column($results, 'status'));
         $this->assertSame([13, 8], [$lines[0]['course_id'], $lines[1]['course_id']]);
         $this->assertSame(['code_mismatch', 'course_not_published', 'unknown_course', 'unknown_course'], array_column(array_slice($results, 2), 'code'));
     }
@@ -112,7 +113,7 @@ class EnrollRoutingTest extends IntakeTestCase
             $this->line($this->school, ['course_code' => 'AEA-L3-CLASS-EN']),
             $this->line($this->ce, ['course_code' => 'AEA-MMPI-RETAIL-EN']),
         ]));
-        $this->assertSame(['accepted', 'refused'], array_column($clash, 'status'));
+        $this->assertSame(['accepted', 'held'], array_column($clash, 'status'));
         $this->assertSame('not_with', $clash[1]['code']);
         [$retail] = $this->results($this->order('r6', [$this->line($this->ce, ['course_code' => 'AEA-MMPI-RETAIL-EN'])]));
         $this->assertSame('accepted', $retail[0]['status']);
@@ -121,7 +122,7 @@ class EnrollRoutingTest extends IntakeTestCase
     public function test_a_line_without_course_id_or_code_is_refused(): void
     {
         [$results] = $this->results($this->order('r7', [$this->line($this->school, []), $this->line($this->school, ['course_id' => 8])]));
-        $this->assertSame(['refused', 'accepted'], array_column($results, 'status'));
+        $this->assertSame(['held', 'accepted'], array_column($results, 'status'));
         $this->assertSame('invalid', $results[0]['code']);
     }
 }

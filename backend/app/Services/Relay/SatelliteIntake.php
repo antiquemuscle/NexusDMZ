@@ -6,6 +6,7 @@ use App\Jobs\ProjectEvents;
 use App\Models\Group;
 use App\Models\GroupSeat;
 use App\Models\Level;
+use App\Models\OrderReview;
 use App\Models\Person;
 use App\Models\PersonContact;
 use App\Models\Question;
@@ -17,6 +18,7 @@ use App\Models\SchoolStudent;
 use App\Services\CompanyLinks;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\Invitations;
+use App\Services\Enroll\OrderReviews;
 use App\Services\Enroll\RequestUpdate;
 use App\Services\Feed;
 use App\Services\Hubs;
@@ -107,6 +109,14 @@ class SatelliteIntake
             ]);
             if ($event->sent_at === null) {
                 $event->update(['sent_at' => now()]); // our own step, seen back from the Sun
+            }
+        }
+        // A review closed here before its report arrived resolves it now (user, 2026-12-19).
+        if ($report->kind === 'refused_enrollment' && $report->status === 'open' && isset($report->details['receipt'])) {
+            $review = OrderReview::whereHas('request', fn ($q) => $q->where('receipt', $report->details['receipt']))
+                ->where('line_index', (int) ($report->details['index'] ?? -1))->whereIn('status', OrderReview::CLOSED)->first();
+            if ($review) {
+                app(OrderReviews::class)->resolveReport($review);
             }
         }
     }

@@ -115,17 +115,21 @@ class Invitations
             }
             $lines[] = $line;
         }
+        $values = [];
         foreach ((array) ($body['values'] ?? []) as $key => $value) {
             $field = $fields->get($key);
+            // Kept in the field's own spelling ("SR" → "Sr", "Texas" → "TX"; user, 2026-12-19).
+            [$clean, $problem] = $field && ! FieldRules::empty($value) ? FieldRules::normalize($field, $value) : [$value, null];
             $why = match (true) {
                 ! $field => 'None of the invited schools has this field.',
                 ! empty($field['sensitive']) => 'Sensitive values are never written to an invitation; the student gives them at onboarding.',
                 ! empty($field['acknowledgement']) => 'Only the student can confirm a statement, at onboarding.',
-                default => FieldRules::empty($value) ? null : FieldRules::problem($field, $value),
+                default => $problem,
             };
             if ($why) {
                 $errors["values.{$key}"] = ['invalid_value', $why];
             }
+            $values[$key] = $clean;
         }
         if ($errors !== []) {
             return [422, ['error' => 'invalid', 'errors' => array_map(fn ($e) => ['code' => $e[0], 'message' => $e[1]], $errors)]];
@@ -134,7 +138,7 @@ class Invitations
         $content = [
             'company_id' => $company, 'email' => $email,
             'first_name' => $body['first_name'] ?? null, 'last_name' => $body['last_name'] ?? null,
-            'lines' => $lines, 'values' => (object) ($body['values'] ?? []), 'parts' => (object) ($body['parts'] ?? []),
+            'lines' => $lines, 'values' => (object) $values, 'parts' => (object) ($body['parts'] ?? []),
             'expires_at' => isset($body['expires_at']) ? Carbon::parse($body['expires_at'])->utc()->toIso8601ZuluString() : null,
         ];
         $existing = Invitation::where('uid', $uid)->first();

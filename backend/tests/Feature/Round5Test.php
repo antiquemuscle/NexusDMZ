@@ -171,9 +171,12 @@ class Round5Test extends IntakeTestCase
             ['school_id' => $this->school->uid, 'type' => 'course', 'course_id' => 2, 'email' => 'test.student@example.test', 'first_name' => 'Test', 'last_name' => 'Student', 'company_id' => 'OTHER', 'profile' => ['ssn' => '900-12-3456']],
             ['school_id' => $this->school->uid, 'type' => 'course', 'course_id' => 4, 'email' => 'test.student@example.test', 'first_name' => 'Test', 'last_name' => 'Student'],
         ]];
-        $this->enroll('POST', '/v1/enroll/orders', ['invitation_id' => 'NOPE'] + $order)->assertStatus(422)->assertJsonPath('error', 'unknown_invitation');
+        // 2026-12-19: an invitation that can't be used holds the order's lines for review.
+        $this->enroll('POST', '/v1/enroll/orders', ['invitation_id' => 'NOPE', 'idempotency_key' => 'nope-1'] + $order)->assertStatus(202)
+            ->assertJsonPath('status', 'held')->assertJsonPath('lines.0.code', 'unknown_invitation');
+        EnrollmentRequest::where('idempotency_key', 'nope-1')->delete(); // the rest of this test follows the invited order alone
         $receipt = $this->enroll('POST', '/v1/enroll/orders', $order)->assertStatus(202)->assertJsonPath('lines.1.code', 'not_invited')->json('receipt');
-        $request = EnrollmentRequest::sole();
+        $request = EnrollmentRequest::where('receipt', $receipt)->sole();
         $this->assertSame('GWFS', $request->lines[0]['company_id'], 'lines take the invitation\'s company');
         $this->assertSame('submitted', Invitation::sole()->status);
 

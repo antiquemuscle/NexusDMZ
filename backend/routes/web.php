@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\HubController;
 use App\Http\Controllers\Admin\InstructorController;
 use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\LoginController;
+use App\Http\Controllers\Admin\OrderReviewController;
 use App\Http\Controllers\Admin\OversightController;
 use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\PeopleController;
@@ -80,6 +81,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/satellites', [SatelliteController::class, 'index'])->name('satellites');
         Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('enrollments');
         Route::get('/reviews', [EnrollmentController::class, 'reviews'])->name('reviews');
+        // 2026-12-19: order lines held at this DMZ, worked here until Command Center has its own screen.
+        Route::get('/order-reviews', [OrderReviewController::class, 'index'])->name('order-reviews');
+        Route::get('/order-reviews/{uid}', [OrderReviewController::class, 'show'])->where('uid', 'rvw_[0-9a-z]{26}')->name('order-reviews.show');
+        Route::post('/order-reviews/{uid}/resubmit', [OrderReviewController::class, 'resubmit'])->where('uid', 'rvw_[0-9a-z]{26}')->name('order-reviews.resubmit');
+        Route::post('/order-reviews/{uid}/reject', [OrderReviewController::class, 'reject'])->where('uid', 'rvw_[0-9a-z]{26}')->name('order-reviews.reject');
         Route::get('/invitations', [EnrollmentController::class, 'invitations'])->name('invitations');
         // Round 8: company codes, the first 3 letters of an EAN (intent/32 decisions 116-120).
         Route::get('/companies', [CompanyCodeController::class, 'index'])->name('companies');

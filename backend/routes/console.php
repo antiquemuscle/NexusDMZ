@@ -27,6 +27,7 @@ use App\Models\SunKey;
 use App\Models\User;
 use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
+use App\Services\Enroll\OrderReviews;
 use App\Services\Feed;
 use App\Services\Field\Dispatch;
 use App\Services\Hubs;
@@ -684,3 +685,36 @@ Artisan::command('dmz:dispatch:group', function (Dispatch $dispatch) {
         $this->warn('Not placed (no known location): '.implode(', ', $r['no_location']));
     }
 })->purpose('Instructor DMZ: group waiting students into proposed classes (replaces unclaimed proposals)');
+
+Artisan::command('dmz:review-alerts {addresses?* : email addresses; none shows the list} {--off : email no one}', function (array $addresses) {
+    if ($this->option('off')) {
+        Setting::put(OrderReviews::ALERT_TO, []);
+        AuditEntry::record('review_alerts_set', 'review alerts', ['to' => []]);
+        $this->info('Review alerts are off.');
+
+        return 0;
+    }
+    if ($addresses === []) {
+        $to = (array) Setting::get(OrderReviews::ALERT_TO, []);
+        $this->info($to === [] ? 'Review alerts are off.' : 'Review alerts go to: '.implode(', ', $to));
+
+        return 0;
+    }
+    $to = array_values(array_unique(array_map(fn ($a) => mb_strtolower(trim($a)), $addresses)));
+    foreach ($to as $a) {
+        if (! filter_var($a, FILTER_VALIDATE_EMAIL)) {
+            $this->error("Not an email address: {$a}");
+
+            return 1;
+        }
+    }
+    Setting::put(OrderReviews::ALERT_TO, $to);
+    AuditEntry::record('review_alerts_set', 'review alerts', ['to' => $to]);
+    $this->info('Review alerts go to: '.implode(', ', $to).(Seats::isSatellite() ? ' (this is a satellite: only the Sun emails)' : ''));
+})->purpose('Order review: who the Sun emails when order lines go to review (optional; off by default)');
+
+Artisan::command('dmz:reviews:backfill {--days=30} {--dry-run}', function (OrderReviews $reviews) {
+    $r = $reviews->backfill(max(1, (int) $this->option('days')), (bool) $this->option('dry-run'));
+    $this->info(($this->option('dry-run') ? 'Would open ' : 'Opened ').$r['opened'].' review(s) for lines refused before order review'
+        .($this->option('dry-run') ? '.' : "; {$r['superseded']} closed at once (sent again since)."));
+})->purpose('Order review: open reviews for platform lines refused before it existed');

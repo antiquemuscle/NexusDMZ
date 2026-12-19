@@ -27,6 +27,7 @@ class Level extends Model
         'sun.overview' => ['Overview and oversight', false],
         'sun.reports' => ['Reports and exports', false],
         'sun.enrollments' => ['Enrollments, invitations and groups, reports to review', false],
+        'sun.order_reviews' => ['Order reviews (Change = correct and resubmit, or reject, a held order line)', true],
         'sun.companies' => ['Company codes (Change = map a code to a company)', true],
         'sun.hubs' => ['Range hubs by company code (Change = keep any list, and RETAIL)', true],
         'sun.schools' => ['Schools and school keys', true],

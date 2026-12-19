@@ -43,29 +43,12 @@ class EnrollController
             'invitation_id' => ['nullable', 'string', 'max:120'],
             'purchaser' => ['nullable', 'array'],
             'purchaser.name' => ['nullable', 'string', 'max:255'],
-            'purchaser.email' => ['nullable', 'email', 'max:255'],
+            'purchaser.email' => ['nullable', 'string', 'max:255'],
+            // Only the order's shape is checked here. A line's own fields are checked by the intake,
+            // and a line with a problem waits for review instead of the whole order being refused
+            // (user, 2026-12-19; nexusdmz docs/api/enrollments.md 5).
             'line_items' => ['required', 'array', 'min:1', 'max:200'],
-            'line_items.*.school_id' => ['required', 'string', 'size:26'],
-            'line_items.*.type' => ['required', 'in:'.implode(',', EnrollmentIntake::TYPES)],
-            // A course by id, or by its routing code and language (AEA-REF-ROUTE-001, 2026-12-13).
-            'line_items.*.course_id' => ['nullable', 'integer'],
-            'line_items.*.course_code' => ['nullable', 'string', 'max:64'],
-            'line_items.*.language' => ['nullable', 'in:en,es'],
-            'line_items.*.quantity' => ['required_if:line_items.*.type,group_seats', 'nullable', 'integer', 'min:1', 'max:10000'],
-            'line_items.*.extension_days' => ['nullable', 'integer', 'min:1'],
-            'line_items.*.email' => ['required', 'email', 'max:255'],
-            'line_items.*.first_name' => ['nullable', 'string', 'max:255'],
-            'line_items.*.last_name' => ['nullable', 'string', 'max:255'],
-            'line_items.*.phone' => ['nullable', 'string', 'max:50'],
-            'line_items.*.state' => ['nullable', 'string', 'max:50'],
-            'line_items.*.company_id' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9._-]+$/'],
-            // The EAN (user, 2026-12-10): for the whole order or one line; none = RETAIL.
-            'ean' => ['nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9._-]+$/'],
-            'line_items.*.ean' => ['nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9._-]+$/'],
-            // Round 6 (decision 88): the NexusLMS group whose seat the enrollment takes, and optionally the seat.
-            'line_items.*.lms_group_id' => ['nullable', 'integer', 'min:1'],
-            'line_items.*.seat_id' => ['nullable', 'string', 'regex:/^seat_[0-9a-z]{26}$/'],
-            'line_items.*.profile' => ['nullable', 'array', 'max:100'],
+            'line_items.*' => ['array'],
         ]);
         if ($v->fails()) {
             return response()->json(['format_version' => '1', 'error' => 'invalid', 'errors' => $v->errors()], 422);

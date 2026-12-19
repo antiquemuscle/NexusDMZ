@@ -61,6 +61,10 @@
     @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['reviews'][1]))
     <a href="{{ route('admin.reviews') }}" class="{{ request()->routeIs('admin.reviews') ? 'on' : '' }}">Reports to review</a>
     @endif
+    @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['order-reviews'][1]))
+    @php($heldLines = \App\Models\OrderReview::where('status', 'open')->count())
+    <a href="{{ route('admin.order-reviews') }}" class="{{ request()->routeIs('admin.order-reviews*') ? 'on' : '' }}">Order reviews{!! $heldLines ? ' <span class="pill bad">'.$heldLines.'</span>' : '' !!}</a>
+    @endif
     @php($alertsToAnswer = \App\Models\Alert::where('status', 'open')->whereNotNull('level')->whereNull('answered_at')->count())
     @if (auth()->user()->allows(\App\Http\Middleware\AdminLevel::PAGES['alerts'][1]))
     <a href="{{ route('admin.alerts') }}" class="{{ request()->routeIs('admin.alerts*') ? 'on' : '' }}">Alerts{!! $alertsToAnswer ? ' <span class="pill bad">'.$alertsToAnswer.'</span>' : '' !!}</a>

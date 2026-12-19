@@ -1034,3 +1034,63 @@ school's clean-up of students who no longer sign in), comes as a
 `source`: `dmz` (a console), `lms` (a school admin), `cleanup` (no
 sign-in since a date), or `load` (a rebuild of the DMZ). A course
 removed comes as `enrollment.status_changed` with `status: "cancelled"`.
+
+## Order review (2026-12-19)
+
+Every platform order line either goes on to its school or **waits for
+review** here, on the DMZ where the order arrived (nexusdmz
+docs/api/enrollments.md section 15): a line whose values the DMZ could not
+put right, or that names a course, school, company or invitation it can't
+use (stage `intake`), and a line the school refused, with the school's
+reason (stage `school`). The Sun's `refused_enrollment` report for the line
+says "held for review" and names the review; it is resolved when the
+review closes.
+
+Needs a console the DMZ administrator allowed to add enrollments
+(`dmz:console:students`) and a named user (`as`) whose access rule allows
+students. Only reviews in the console's schools and companies are shown.
+
+| Call | What it does |
+|---|---|
+| `GET /v1/console/reviews?status=open` | Open reviews (`status=closed` for closed ones), paged by `after`/`limit`. |
+| `GET /v1/console/reviews/{uid}` | One review: `problems`, the line as received (`line`, `profile`), `adjusted`, `sensitive`, and the school's `fields` for a correction form. |
+| `POST /v1/console/reviews/{uid}/resubmit` | `{"line": {…}, "profile": {…}, "note": "…"}`: the line with these changes (`null` clears a value), checked like any order line. |
+| `POST /v1/console/reviews/{uid}/reject` | `{"reason": "…"}`: the line is not enrolled. |
+
+```json
+{"format_version": "1", "data": {
+  "uid": "rvw_01m9…", "status": "open", "stage": "intake",
+  "order_id": "LNS-20261218-TTA1", "receipt": "enr_01m9…", "platform": "AeA onboarding",
+  "school": {"uid": "01…", "name": "AeA L2/L3/L4"}, "company_id": null,
+  "email": "test.student@example.test", "first_name": "Test", "last_name": "Student",
+  "problems": [{"code": "invalid_value", "key": "address_state", "message": "Address State must be one of its options."}],
+  "line": {"school_id": "01…", "type": "course", "course_id": 10, "email": "…"},
+  "profile": {"address_state": "TE", "cert_suffix": "Sr"},
+  "adjusted": ["cert_suffix"],
+  "sensitive": [{"key": "ssn", "label": "SSN", "status": "reenter", "note": "Needs to be re-entered."},
+                {"key": "dl_number", "label": "Driver License Number", "status": "on_file", "note": "On file; not shown."}],
+  "fields": [{"key": "address_state", "label": "Address State", "type": "choice", "options": ["AL", "…"], "required": true}]
+}}
+```
+
+- **Sensitive values are never shown.** One that was right is "on file" and
+  goes with the resubmission unless you send a new one; one that was wrong
+  (or that went to the school before it refused the line) "needs to be
+  re-entered": staff fill it in on the resubmission (user, 2026-12-19).
+- **Resubmit** answers `202` with the review (`resubmitted`) and `order`, the
+  new order's receipt, which goes on like any other. If the line still has
+  a problem, nothing is sent: `422` with every problem in `problems`. A
+  closed review answers `409 closed`.
+- **The platform sending the same student and course again** (accepted)
+  closes the review as `superseded`; nothing more to do.
+- Every step is in the DMZ's audit log, under the console user.
+- **Email (optional).** The Sun can email addresses when lines go to review:
+  `dmz:review-alerts support@… ops@…` on the Sun; `dmz:review-alerts --off`
+  stops it (off by default). Satellites never email.
+- **Lines refused before 2026-12-19:** `dmz:reviews:backfill --days=30`
+  opens reviews for them (sensitive values were never kept: re-entered);
+  any the platform has sent again since close at once.
+- **DMZ admin page.** The same reviews can be worked on the DMZ itself:
+  Admin → **Order reviews** (area "Order reviews": See to read, Change to
+  resubmit or reject; given to levels that manage levels, seen by levels
+  that see Enrollments). Same checks and audit, under the admin's email.

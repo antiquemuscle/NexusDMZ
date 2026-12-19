@@ -28,13 +28,16 @@
   <table>
     <tr><th>Receipt</th><th>Platform</th><th>Order</th><th>Lines</th><th>Status</th><th>Received</th><th>Handed to the Sun</th><th>Finished</th></tr>
     @forelse ($requests as $r)
-      @php($refused = collect($r->results)->where('status', 'refused')->count())
+      @php($shown = \App\Services\Enroll\OrderReviews::overlay($r, $r->results))
+      @php($refused = collect($shown)->where('status', 'refused')->count())
+      @php($held = collect($shown)->where('status', 'held')->count())
+      @php($status = \App\Services\Enroll\OrderReviews::status($r, $shown))
       <tr>
         <td><code>{{ $r->receipt }}</code></td>
         <td>{{ $r->platform?->name }}</td>
         <td>{{ $r->order_id }}<br><span class="muted">{{ $r->source }}</span></td>
-        <td>{{ count($r->lines) }}@if ($refused) <span class="muted">({{ $refused }} refused)</span>@endif</td>
-        <td><span class="pill {{ in_array($r->status, ['completed'], true) ? 'ok' : (in_array($r->status, ['refused', 'partial'], true) ? 'bad' : '') }}">{{ $r->status }}</span></td>
+        <td>{{ count($r->lines) }}@if ($refused) <span class="muted">({{ $refused }} refused)</span>@endif @if ($held) <span class="muted">({{ $held }} held for review)</span>@endif</td>
+        <td><span class="pill {{ in_array($status, ['completed', 'reviewed'], true) ? 'ok' : (in_array($status, ['refused', 'partial', 'held'], true) ? 'bad' : '') }}">{{ $status }}</span></td>
         <td class="muted">{{ $r->created_at->diffForHumans() }}</td>
         <td class="muted">{{ $r->collected_at?->diffForHumans() ?? 'waiting' }}</td>
         <td class="muted">{{ $r->completed_at?->diffForHumans() ?? '' }}</td>
