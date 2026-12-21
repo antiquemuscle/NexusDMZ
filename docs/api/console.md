@@ -444,9 +444,18 @@ and how far the student is. A **step** is one top-level item of the
 course's path: a lesson, an exam, an assignment, an identity check or a
 page. Course completion itself is not a step. A step on an exam path the
 student didn't need to take counts as done, as the student sees it.
-`progress_pct` is a whole number, 0–100: `steps_completed` out of
-`steps_total`, rounded down, so 100 means every step is done. A course
-with `status: "completed"` is always 100. It is `null` (with the step
+`progress_pct` is a whole number, 0–100: **the percentage the student
+sees in NexusLMS (2026-12-20)**. By default that is the course's lesson
+play time the student has covered: a finished lesson counts in full, a
+video up to the furthest point played, a SCORM lesson once finished.
+Exams, identity checks, assignments and pages add no time, but they are
+still needed to finish the course, so 100 means every lesson watched,
+not necessarily the course finished. A course set to count steps, or
+with no lesson play times, uses `steps_completed` out of `steps_total`,
+rounded. The step counts are still sent either way. From an older
+NexusLMS that doesn't send the percentage, it is `steps_completed` out
+of `steps_total`, rounded down. A course with `status: "completed"` is
+always 100. It is `null` (with the step
 counts) until NexusLMS has reported the enrollment's progress.
 `progress_at` is when it last changed.
 

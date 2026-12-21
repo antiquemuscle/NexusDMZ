@@ -114,7 +114,7 @@ Every event's payload carries `dmz_student_id` and `lms_user_id`.
 | `group.left` | `lms_group_id` |
 | `enrollment.created` | `lms_enrollment_id`, `lms_course_id`, `course_code`, `course_title`, `company_id`, `ean`, `status`, `enrolled_at`, `expires_at`, `shared` (null when the school does not ask for consent, else false until the student shares it) |
 | `enrollment.status_changed` | `lms_enrollment_id`, `status`, `final_score` (0–100), `expires_at`, `ean`, `shared`, `steps_completed`, `steps_total` (2026-12-19; also on `enrollment.created`) |
-| `enrollment.progress` | `lms_enrollment_id`, `steps_completed` (no more than `steps_total`), `steps_total`: the course's top-level steps done (2026-12-19); the latest `occurred_at` wins |
+| `enrollment.progress` | `lms_enrollment_id`, `steps_completed` (no more than `steps_total`), `steps_total`: the course's top-level steps done (2026-12-19); `progress_pct` (0–100, optional, 2026-12-20): the percentage the student sees, by lesson play time (also on `enrollment.created` and `enrollment.status_changed`); the latest `occurred_at` wins |
 | `enrollment.sharing_changed` | `lms_enrollment_id`, `shared` (true/false), `agreement_version`: the student's consent on one course (NexusLMS intent/34 stage 5); a later decision wins, an older one arriving late changes nothing |
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` (`exam`, `practice` or `quiz`) |
 

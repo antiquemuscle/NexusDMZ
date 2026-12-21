@@ -313,7 +313,8 @@ class ReadController extends ConsoleController
             'course' => ['lms_course_id' => (int) $e->lms_course_id, 'code' => $e->course_code, 'title' => $e->course_title],
             'status' => $e->status,
             'final_score' => $e->final_score === null ? null : (float) $e->final_score,
-            // How far the student is (user, 2026-12-19): the course's top-level steps done of all of them.
+            // How far the student is: the percentage NexusLMS shows them (user, 2026-12-20: by lesson
+            // play time), else the course's top-level steps done of all of them (2026-12-19).
             'progress_pct' => self::percent($e),
             'steps_completed' => isset($e->steps_completed) ? (int) $e->steps_completed : null,
             'steps_total' => isset($e->steps_total) ? (int) $e->steps_total : null,
@@ -325,11 +326,17 @@ class ReadController extends ConsoleController
         ];
     }
 
-    /** 0-100: a completed course is 100; otherwise steps done of all steps; null until NexusLMS has reported it. */
+    /**
+     * 0-100: a completed course is 100; otherwise NexusLMS's percentage, or
+     * steps done of all steps from an older NexusLMS; null until reported.
+     */
     private static function percent(object $e): ?int
     {
         if ($e->status === 'completed') {
             return 100;
+        }
+        if (isset($e->progress_pct)) {
+            return (int) $e->progress_pct;
         }
         if (! isset($e->steps_total, $e->steps_completed)) {
             return null;

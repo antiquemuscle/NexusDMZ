@@ -261,14 +261,23 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
         return 'unknown_type';
     }
 
-    /** Steps done of the course's steps, when the event carries them; an older count arriving late changes nothing. */
+    /**
+     * Steps done of the course's steps and the student's percentage, when the
+     * event carries them; an older count arriving late changes nothing.
+     */
     private static function progress(Enrollment $enrollment, array $p, $at): void
     {
         if (! isset($p['steps_completed'], $p['steps_total'])) {
             return; // an older NexusLMS
         }
         if (! $enrollment->progress_at || $at->gte($enrollment->progress_at)) {
-            $enrollment->update(['steps_completed' => (int) $p['steps_completed'], 'steps_total' => (int) $p['steps_total'], 'progress_at' => $at]);
+            $enrollment->update([
+                'steps_completed' => (int) $p['steps_completed'],
+                'steps_total' => (int) $p['steps_total'],
+                // Null from an older NexusLMS: the console falls back to the steps.
+                'progress_pct' => isset($p['progress_pct']) ? (int) $p['progress_pct'] : null,
+                'progress_at' => $at,
+            ]);
         }
     }
 }

@@ -120,6 +120,21 @@ class Round11Test extends IntakeTestCase
         $this->assertSame($this->school->name, $rows[900]['school_name']);
     }
 
+    /** User 2026-12-20: NexusLMS sends the percentage the student sees (play time); the step counts still come too. */
+    public function test_the_percentage_from_nexuslms_wins_over_the_steps(): void
+    {
+        $at = fn (int $min) => now()->subMinutes($min)->toIso8601String();
+        $this->events([
+            ['id' => 'q1', 'type' => 'enrollment.progress', 'occurred_at' => $at(10), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 900, 'steps_completed' => 3, 'steps_total' => 8, 'progress_pct' => 61]],
+        ]);
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [
+            ['id' => 'bad2', 'type' => 'enrollment.progress', 'occurred_at' => $at(1), 'payload' => ['dmz_student_id' => $this->dmzId, 'lms_user_id' => 41, 'lms_enrollment_id' => 900, 'steps_completed' => 3, 'steps_total' => 8, 'progress_pct' => 101]],
+        ]])->assertOk()->assertJsonPath('results.0.status', 'rejected');
+
+        $rows = collect($this->asConsole('GET', "/v1/console/enrollments?student={$this->dmzId}")->assertOk()->json('data'))->keyBy('lms_enrollment_id');
+        $this->assertSame([61, 3, 8], [$rows[900]['progress_pct'], $rows[900]['steps_completed'], $rows[900]['steps_total']]);
+    }
+
     /** The whole trip on the Sun: console → inbox → NexusLMS → results; then NexusLMS's student.status. */
     public function test_a_revoke_with_deactivation_goes_to_nexuslms_and_its_answers_come_back(): void
     {

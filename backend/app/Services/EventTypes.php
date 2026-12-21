@@ -79,6 +79,7 @@ final class EventTypes
                 'expires_at' => ['nullable', 'date'],
                 'steps_completed' => ['nullable', 'integer', 'min:0'],
                 'steps_total' => ['nullable', 'integer', 'min:0'],
+                'progress_pct' => ['nullable', 'integer', 'between:0,100'],
             ],
             'enrollment.status_changed' => $student + [
                 'lms_enrollment_id' => ['required', 'integer'],
@@ -89,12 +90,15 @@ final class EventTypes
                 'shared' => ['nullable', 'boolean'],
                 'steps_completed' => ['nullable', 'integer', 'min:0'],
                 'steps_total' => ['nullable', 'integer', 'min:0'],
+                'progress_pct' => ['nullable', 'integer', 'between:0,100'],
             ],
             // User 2026-12-19: how far the student is, the course's top-level steps done of all of them.
             'enrollment.progress' => $student + [
                 'lms_enrollment_id' => ['required', 'integer'],
                 'steps_completed' => ['required', 'integer', 'min:0', 'lte:steps_total'],
                 'steps_total' => ['required', 'integer', 'min:0'],
+                // User 2026-12-20: the percentage the student sees (lesson play time); older NexusLMS leave it out.
+                'progress_pct' => ['nullable', 'integer', 'between:0,100'],
             ],
             // NexusLMS intent/34 stage 5: the student's consent on one course (null = the school does not ask).
             'enrollment.sharing_changed' => $student + [
