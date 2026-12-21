@@ -13,6 +13,7 @@ use App\Models\License;
 use App\Models\Person;
 use App\Models\SchoolStudent;
 use App\Services\Feed;
+use App\Services\Relay\CertificateFiles;
 use App\Services\Seats;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -222,6 +223,12 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                     ]);
                 }
                 $cert->save();
+
+                return null;
+
+            case 'certificate.withdrawn':
+                // NexusLMS 2026-12-21: gone from the DMZs, row and redacted copy (Sun and satellites alike).
+                CertificateFiles::withdraw($event->school_id, (int) $p['lms_certificate_id']);
 
                 return null;
 

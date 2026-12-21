@@ -183,6 +183,25 @@ class CertificateFileTest extends IntakeTestCase
         $this->assertSame(0, Certificate::count());
     }
 
+    public function test_a_withdrawn_certificate_is_deleted_with_its_redacted_copy(): void
+    {
+        $sha = hash('sha256', $this->pdf);
+        $this->notice(1, $sha);
+        $this->deliver(1, $this->pdf)->assertOk();
+        $path = Certificate::where('lms_certificate_id', 77)->sole()->file_path;
+        Storage::disk('local')->assertExists($path);
+
+        $id = \DB::table('people')->where('id', Certificate::where('lms_certificate_id', 77)->sole()->person_id)->value('dmz_id');
+        $this->signed('POST', '/v1/events', ['format_version' => '1', 'events' => [[
+            'id' => 'w1', 'type' => 'certificate.withdrawn', 'occurred_at' => now()->toIso8601ZuluString(),
+            'payload' => ['dmz_student_id' => $id, 'lms_user_id' => 301, 'lms_certificate_id' => 77, 'lms_enrollment_id' => 900],
+        ]]])->assertOk();
+
+        $this->assertFalse(Certificate::where('lms_certificate_id', 77)->exists());
+        Storage::disk('local')->assertMissing($path);
+        $this->assertTrue(AuditEntry::where('action', 'certificate_withdrawn')->exists());
+    }
+
     public function test_an_unsigned_delivery_is_refused(): void
     {
         $this->notice(1, hash('sha256', $this->pdf));

@@ -257,6 +257,7 @@ position it has already handed out, so nothing is missed between reads.
 | `question.answered` | `lms_enrollment_id`, `serial`, `version`, `correct`, `seconds`, `kind` | One question asked and answered. |
 | `certificate.changed` (2026-12-14; details 2026-12-15) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at`; from NexusLMS intent/37 also `version`, `certificate_name`, `course_code`, `course_title`, `completed_on`, `instructor`, `ean`, `official_sha256`, `redacted` (`sha256`, `size`, `content_type`, `fields_redacted`) | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
 | `license.changed` (2026-12-14) | `lms_license_id`, `state`, `number`, `expires_on`, `is_home`, `shared`, `agreement_version` | A license the student shared with their employers. Upsert by `lms_license_id`. When the student stops sharing it, the item carries only `lms_license_id` and `withdrawn: true`: **delete the license you hold.** |
+| `certificate.withdrawn` (2026-12-21) | `lms_certificate_id`, `lms_enrollment_id`, `withdrawn: true` | The school's certificates are now issued outside NexusLMS: this certificate is withdrawn. Delete it and any copy of its file you kept; its download link now answers `404`. |
 | `license.removed` (2026-12-14) | `lms_license_id`, `withdrawn: true` | The student removed the license. Delete it. |
 
 **Enrollment status:**

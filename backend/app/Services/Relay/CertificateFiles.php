@@ -115,6 +115,26 @@ class CertificateFiles
         return $n;
     }
 
+    /**
+     * A certificate withdrawn from the DMZs (NexusLMS, 2026-12-21: the
+     * school's certificates are issued outside NexusLMS): its row and its
+     * redacted copy are deleted, in the audit log. @return bool whether there was one
+     */
+    public static function withdraw(int $schoolId, int $lmsCertificateId): bool
+    {
+        $cert = Certificate::where('school_id', $schoolId)->where('lms_certificate_id', $lmsCertificateId)->first();
+        if (! $cert) {
+            return false;
+        }
+        if ($cert->file_path) {
+            Storage::disk(self::DISK)->delete($cert->file_path);
+        }
+        $cert->delete();
+        AuditEntry::record('certificate_withdrawn', "certificate {$lmsCertificateId} (school {$schoolId})", ['number' => $cert->number, 'had_file' => (bool) $cert->file_path], 'nexuslms');
+
+        return true;
+    }
+
     /** A console downloaded one: in the audit log. */
     public static function fileServed(string $console, object $cert): void
     {

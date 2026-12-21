@@ -142,6 +142,12 @@ final class EventTypes
                 'shared' => ['required', 'boolean'],
                 'agreement_version' => ['nullable', 'integer', 'min:1'],
             ],
+            // NexusLMS 2026-12-21: the school's certificates are issued outside NexusLMS; this one is
+            // withdrawn from the DMZs: its row and redacted copy are deleted, Sun and satellites.
+            'certificate.withdrawn' => $student + [
+                'lms_certificate_id' => ['required', 'integer'],
+                'lms_enrollment_id' => ['nullable', 'integer'],
+            ],
             'license.removed' => $student + [
                 'lms_license_id' => ['required', 'integer'],
             ],
