@@ -11,6 +11,11 @@ class Person extends Model
 
     protected $guarded = ['id'];
 
+    protected function casts(): array
+    {
+        return ['merged_at' => 'datetime'];
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(PersonContact::class);

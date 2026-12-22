@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Answer;
+use App\Models\AuditEntry;
 use App\Models\Certificate;
 use App\Models\Enrollment;
 use App\Models\Event;
@@ -130,6 +131,28 @@ class ProjectEvents implements ShouldBeUnique, ShouldQueue
                 $login = SchoolStudent::where('school_id', $event->school_id)->where('lms_user_id', $p['lms_user_id'])->first();
                 if ($login && (! $login->status_at || ! $login->status_at->gt($at))) {
                     $login->update(['active' => (bool) $p['active'], 'status_at' => $at, 'status_source' => $p['source'] ?? null, 'status_reason' => $p['reason'] ?? null, 'status_category' => $p['category'] ?? null]);
+                }
+
+                return null;
+
+            case 'student.merged':
+            case 'student.unmerged':
+                // Duplicate resolution (2026-12-22): the person NexusLMS retired in favour of another, or the rollback of it.
+                $merged = $event->type === 'student.merged';
+                if (! $person->merged_at || ! $person->merged_at->gt($at)) {
+                    $person->update(['merged_into' => $merged ? $p['merged_into'] : null, 'merged_at' => $at]);
+                    SchoolStudent::where('person_id', $person->id)->update($merged
+                        ? ['duplicate_resolution' => 'same_person', 'possible_duplicate_at' => null]
+                        : ['duplicate_resolution' => null]);
+                    if ($merged) {
+                        $into = Person::where('dmz_id', $p['merged_into'])->value('id');
+                        if ($into) { // the kept person's logins are no longer a possible duplicate of this one
+                            SchoolStudent::where('person_id', $into)->whereNotNull('possible_duplicate_at')->update(['possible_duplicate_at' => null, 'duplicate_resolution' => 'same_person']);
+                        }
+                    }
+                    AuditEntry::record($merged ? 'student_merged' : 'student_unmerged', "student {$person->dmz_id}", array_filter([
+                        'merged_into' => $p['merged_into'] ?? null, 'request' => $p['request'] ?? null, 'investigation' => $p['investigation'] ?? null,
+                    ]), 'NexusLMS');
                 }
 
                 return null;

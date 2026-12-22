@@ -151,6 +151,16 @@ final class EventTypes
             'license.removed' => $student + [
                 'lms_license_id' => ['required', 'integer'],
             ],
+            // Duplicate resolution (2026-12-22): this person's logins were retired in favour of another person (unmerged: rolled back).
+            'student.merged' => $student + [
+                'merged_into' => ['required', 'string', 'max:40'],
+                'request' => ['nullable', 'string', 'max:100'],
+                'investigation' => ['nullable', 'string', 'max:100'],
+            ],
+            'student.unmerged' => $student + [
+                'merged_into' => ['nullable', 'string', 'max:40'],
+                'request' => ['nullable', 'string', 'max:100'],
+            ],
             // Round 11 (NexusLMS intent/32 decision 148): a student's login at this school switched off or on.
             'student.status' => $student + [
                 'active' => ['required', 'boolean'],

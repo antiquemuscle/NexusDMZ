@@ -32,7 +32,7 @@ class StudentRequests
 {
     public const KIND = 'students';
 
-    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status'];
+    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status', 'enrollment_restore', 'duplicate_link'];
 
     /** The console's removal reason categories (LEXaiNOVA SOP v1.0, user 2026-12-17). */
     public const CATEGORIES = ['group_leader_request', 'dropout_no_show', 'suspended_disciplinary', 'course_not_required', 'other'];
@@ -166,8 +166,12 @@ class StudentRequests
         return $lines;
     }
 
-    /** @return array{0: int, 1: array} */
-    private function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit): array
+    /**
+     * Hand a request's lines to NexusLMS (also used by DuplicateResolutions).
+     *
+     * @return array{0: int, 1: array}
+     */
+    public function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit): array
     {
         if ($lines === []) {
             return [422, ['error' => 'nothing_to_do', 'message' => 'No enrollment to revoke and no login of this student at a school in this console\'s scope.']];
@@ -215,13 +219,17 @@ class StudentRequests
             'receipt' => $r->receipt, 'request_id' => $r->order_id, 'status' => $r->status, 'kind' => $r->kind,
             'reason' => $r->lines[0]['reason'] ?? null, 'reason_category' => $r->lines[0]['reason_category'] ?? null,
             'ean' => $r->lines[0]['ean'] ?? null,
+            // A duplicate resolution (2026-12-22): the two people and the investigation; a rollback names the resolution it undoes.
+            'resolution' => $r->lines[0]['resolution'] ?? null,
+            'rollback_of' => $r->lines[0]['rollback_of'] ?? null,
+            'rollback_mode' => $r->lines[0]['rollback_mode'] ?? null,
             'requested_by' => $r->requested_by, 'created_at' => $r->created_at?->toIso8601ZuluString(),
             'completed_at' => $r->completed_at?->toIso8601ZuluString(),
             'lines' => collect($r->lines ?? [])->map(fn ($l) => array_filter([
                 'index' => $l['index'], 'type' => $l['type'] ?? null, 'school' => $l['school_id'] ?? null,
                 'id' => $l['dmz_enrollment_id'] ?? null, 'lms_enrollment_id' => $l['lms_enrollment_id'] ?? null,
                 'course_code' => $l['course_code'] ?? null, 'lms_user_id' => $l['lms_user_id'] ?? null,
-                'active' => $l['active'] ?? null,
+                'active' => $l['active'] ?? null, 'unlink' => $l['unlink'] ?? null,
             ], fn ($v) => $v !== null) + ['result' => array_diff_key($results->get($l['index']) ?? ['status' => 'accepted'], ['index' => 1])])->values()->all(),
         ];
     }

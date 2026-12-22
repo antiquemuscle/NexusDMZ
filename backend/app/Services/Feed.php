@@ -106,6 +106,8 @@ class Feed
             'last_name' => $person->last_name,
             'emails' => $contacts->where('kind', 'email')->pluck('value')->values()->all(),
             'phones' => $contacts->where('kind', 'phone')->pluck('value')->map(fn ($v) => '+'.$v)->values()->all(),
+            // A duplicate resolved (2026-12-22): the DMZ ID of the person this record was retired in favour of.
+            'merged_into' => $person->merged_into,
         ];
     }
 }

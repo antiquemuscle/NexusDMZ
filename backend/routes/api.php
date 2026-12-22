@@ -91,6 +91,10 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::post('/students/{dmzId}/activate', [ConsoleStudentController::class, 'activate']);
     // 2026-12-18: change orders (CCO) add courses under the student's EAN.
     Route::post('/students/{dmzId}/enroll', [ConsoleStudentController::class, 'enroll']);
+    // Duplicate resolution (2026-12-22): preview, resolve, roll back.
+    Route::get('/students/{dmzId}/duplicates/{retireId}', [ConsoleStudentController::class, 'duplicatePreview']);
+    Route::post('/students/{dmzId}/duplicates/{retireId}/resolve', [ConsoleStudentController::class, 'duplicateResolve']);
+    Route::post('/duplicate-resolutions/{receipt}/rollback', [ConsoleStudentController::class, 'duplicateRollback'])->where('receipt', 'enr_[0-9a-z]{26}');
     Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
     // 2026-12-19: order review, lines held at this DMZ for Command Center to correct and resubmit, or reject.
     Route::get('/reviews', [ReviewController::class, 'index']);

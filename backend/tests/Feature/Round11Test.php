@@ -240,6 +240,14 @@ class Round11Test extends IntakeTestCase
         $this->assertSame(0, Report::count());
         $read = $this->asConsole('GET', "/v1/console/student-requests/{$data['receipt']}")->assertOk()->json('data');
         $this->assertSame(['completed', 'enrolled', ['Locked until done: Level I.']], [$read['status'], $read['lines'][0]['result']['status'], $read['lines'][0]['result']['warnings']]);
+        // NexusLMS's already_enrolled is accepted too (2026-12-22: it was missing and would have refused the whole results).
+        $again = $cco(['request_id' => 'CCO-20261218-0002'])->assertStatus(202)->json('data');
+        $item = collect($this->signed('GET', '/v1/inbox')->json('items'))->last();
+        $this->signed('POST', '/v1/inbox/results', ['format_version' => '1', 'results' => [['ref' => $item['ref'], 'lines' => [
+            ['index' => 0, 'status' => 'already_enrolled', 'lms_enrollment_id' => 950, 'lms_user_id' => 41, 'warnings' => ['The student is already enrolled in this course (active); no new run was made.']],
+        ]]]])->assertOk();
+        $this->assertSame(['completed', 'already_enrolled'], [$this->asConsole('GET', "/v1/console/student-requests/{$again['receipt']}")->json('data.status'),
+            $this->asConsole('GET', "/v1/console/student-requests/{$again['receipt']}")->json('data.lines.0.result.status')]);
     }
 
     private function otherKey(): array

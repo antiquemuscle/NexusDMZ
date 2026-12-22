@@ -258,6 +258,8 @@ position it has already handed out, so nothing is missed between reads.
 | `certificate.changed` (2026-12-14; details 2026-12-15) | `lms_certificate_id`, `lms_enrollment_id`, `number`, `issued_at`, `expires_at`, `cancelled_at`; from NexusLMS intent/37 also `version`, `certificate_name`, `course_code`, `course_title`, `completed_on`, `instructor`, `ean`, `official_sha256`, `redacted` (`sha256`, `size`, `content_type`, `fields_redacted`) | A certificate issued for an enrollment, or changed (for example cancelled). Upsert by `lms_certificate_id`; keep the latest `occurred_at`. Shown wherever its enrollment is. |
 | `license.changed` (2026-12-14) | `lms_license_id`, `state`, `number`, `expires_on`, `is_home`, `shared`, `agreement_version` | A license the student shared with their employers. Upsert by `lms_license_id`. When the student stops sharing it, the item carries only `lms_license_id` and `withdrawn: true`: **delete the license you hold.** |
 | `certificate.withdrawn` (2026-12-21) | `lms_certificate_id`, `lms_enrollment_id`, `withdrawn: true` | The school's certificates are now issued outside NexusLMS: this certificate is withdrawn. Delete it and any copy of its file you kept; its download link now answers `404`. |
+| `student.merged` (2026-12-22) | `merged_into`, `request`, `investigation` | A duplicate was resolved: this record was retired in favour of the student `merged_into` (a DMZ ID). Point anything you hold for it at that student. |
+| `student.unmerged` (2026-12-22) | `merged_into`, `request` | The resolution was rolled back: the record stands on its own again. |
 | `license.removed` (2026-12-14) | `lms_license_id`, `withdrawn: true` | The student removed the license. Delete it. |
 
 **Enrollment status:**
@@ -1028,6 +1030,82 @@ Show them to Ops with the result.
 **Email** is each school's choice (School Settings → Email → Emails to
 students, **off** unless turned on). When it's off and the change order
 made a new login, a warning says the student needs their sign-in details.
+
+### Duplicate students: preview, resolve, roll back (2026-12-22)
+
+One person registered twice (for example two onboarding orders with
+addresses that reach the same inbox). Ops picks the record to **keep** and
+the one to **retire**. Same permission as revoke.
+
+```
+GET  /v1/console/students/{keep}/duplicates/{retire}?as=…            preview (changes nothing)
+POST /v1/console/students/{keep}/duplicates/{retire}/resolve?as=…    carry out the previewed plan
+POST /v1/console/duplicate-resolutions/{receipt}/rollback?as=…       undo a resolution
+```
+
+**Preview** answers the plan:
+
+```json
+{ "keep": {"dmz_student_id": "dmz_01…", "name": "…", "open_courses": 4},
+  "retire": {"dmz_student_id": "dmz_01…", "name": "…", "open_courses": 1},
+  "merged_into": null,
+  "enrollments": [ { "id": 352, "lms_enrollment_id": 352, "school": "01…", "school_name": "…",
+                     "course_code": "AEA-L2-EN", "ean": "LNS-…", "status": "active", "progress_pct": 0,
+                     "action": "remove_duplicate", "kept_enrollment_id": 354 } ],
+  "logins": [ { "school": "01…", "school_name": "…", "lms_user_id": 531, "active": true, "action": "switch_off" } ],
+  "blockers": [], "warnings": [], "plan_hash": "…64 hex…" }
+```
+
+- Each open course of the retired record is either `remove_duplicate` (the
+  kept record has the same course at that school) or `move` (it doesn't: it
+  is added to the kept record **under the retired record's EAN**, which the
+  kept student has from then on, and removed from the retired one).
+- **Blockers** stop the resolve. Nothing is moved that would lose a student's work:
+  - `progress` / `progress_on_duplicate`: the retired record's course has progress. Moving progress is not supported.
+  - `no_ean`: a course the student paid for.
+  - `completed`.
+  - `no_login`: no login of the retired record in your view.
+- **Warnings** (`outside_view`, `login_outside_view`): parts outside your console's view are left alone.
+
+**Resolve** body:
+
+```json
+{ "format_version": "1", "request_id": "DUP-20261222-0001", "reason": "Duplicate account: …",
+  "reason_category": "other", "investigation": "AEA-AUD-INV-20261222-N1H0", "plan_hash": "…from the preview…" }
+```
+
+- **Refusals:**
+  - `409 plan_changed` (with the new plan) if either record changed since the preview;
+  - `422 blocked` (with the plan);
+  - `422 already_merged`.
+- **The answer** is `202` with a receipt, read with `GET /v1/console/student-requests/{receipt}`. Its `resolution` holds `keep`, `retire`, `investigation` and `plan_hash`.
+- **Lines, applied in this order at NexusLMS:**
+  1. `enrollment_add` for each move;
+  2. `enrollment_revoke` for each of the retired record's courses;
+  3. `student_status` off for its logins (every conjoined school as one);
+  4. `duplicate_link`.
+- **Line results:** `enrolled`, `removed`, `deactivated`, and `linked` (or `unchanged`); `refused` with a `message`.
+- **Afterwards**, NexusLMS sends `student.merged` for each retired login. The retired student's record then shows `merged_into`.
+
+**Roll back** body:
+
+```json
+{ "format_version": "1", "request_id": "DUP-20261222-0001-RB", "reason": "…", "reason_category": "other", "mode": "reverse" }
+```
+
+- **Mode `reverse`** undoes, in reverse order, every step whose result took effect:
+  - unlink (`unlinked`);
+  - switch the logins back on (`activated`);
+  - restore each removed course to the status it had before (`restored`, or `unchanged` if it isn't removed);
+  - remove each course the resolution added (`removed`).
+
+  A course added by the resolution that has progress since is removed with that work. Check before rolling back.
+- **Other modes are reserved.** Command Center defines how other rollbacks should work (for example keeping courses started since), and each is tested on development before it is offered.
+- **Refusals:**
+  - `409 not_finished` until NexusLMS has answered the resolution;
+  - `409 already_rolled_back`;
+  - `404` for an unknown receipt, or one that isn't a resolution.
+- **Afterwards**, NexusLMS sends `student.unmerged`.
 
 ### When a student is switched off or on
 
