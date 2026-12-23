@@ -104,3 +104,11 @@ at the server.
 Make the two `.env` files on the new server, run `push.sh` to it, restore a
 dump from `/var/backups/nexusdmz` if the data should come along, point the
 DNS name at the new server and run certbot there.
+
+## Never overwrite someone else's change
+
+`deploy/push.sh` first checks that the server holds exactly what we deployed
+last (its `REVISION`). If any file there was changed, added or removed since
+then (by anyone, Hal's agent included), it stops and lists them. Bring those
+changes into the repo and commit them, then push again. Only use `FORCE=1`
+to overwrite them on purpose.
