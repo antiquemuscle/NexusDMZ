@@ -55,7 +55,8 @@ class InboxController
             // Round 11: a console's revoke (removed, already_removed, objection) and student switch (deactivated, activated, unchanged).
             // 2026-12-18: a change order's already_enrolled (missing until 2026-12-22: it would have refused the school's whole results).
             // 2026-12-22: duplicate resolution (restored, linked, unlinked).
-            'results.*.lines.*.status' => ['required', 'in:enrolled,already_enrolled,seats_added,seat_revoked,extended,refused,removed,already_removed,objection,deactivated,activated,unchanged,restored,linked,unlinked'],
+            // 2026-12-23: a Command Center certificate (attached, already_attached).
+            'results.*.lines.*.status' => ['required', 'in:enrolled,already_enrolled,seats_added,seat_revoked,extended,refused,removed,already_removed,objection,deactivated,activated,unchanged,restored,linked,unlinked,attached,already_attached'],
         ]);
 
         return response()->json($inbox->results($this->school($request), (array) $request->input('results')));

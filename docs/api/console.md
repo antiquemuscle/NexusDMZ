@@ -30,8 +30,19 @@ the one thing it can write there, and how to connect.
 - **Everything NexusLMS sends to NexusDMZ is available to LEXaiNOVA,**
   including students' names, emails and phone numbers. Scopes and access
   rules (section 6) decide which records you see, never which fields.
-- **LEXaiNOVA never writes student data.** The only thing it writes is the
-  who-sees-what rules for its own users (section 9).
+- **LEXaiNOVA never writes into NexusLMS directly.** Every write is a
+  request that NexusDMZ hands to NexusLMS on its next cycle, answered with a
+  receipt (`202`) you read back for the result. The writes, each switched on
+  per console and per user by the administrator:
+  - who-sees-what rules for its own users (section 9; `manages_access`);
+  - invitations, seats, company links and codes (`invitations`, `seats`,
+    `links`);
+  - range hubs (`hubs`);
+  - student enrollments: enroll, revoke, switch off and on, change orders,
+    duplicate resolution (`students`);
+  - order reviews.
+
+  The sections after section 11 describe each, in the order they were added.
 
 ## 2. Getting connected
 
@@ -498,7 +509,7 @@ so you can look up any answer's version.
 `content` is the school's question as NexusLMS holds it. Treat its inner
 shape as informational. Format 1 guarantees `type` and `text` only.
 
-## 9. Who-sees-what rules (the one write)
+## 9. Who-sees-what rules
 
 These rules are held in NexusDMZ, so a change applies the same way in
 every console. Only a console the administrator has allowed to manage
@@ -1182,3 +1193,70 @@ students. Only reviews in the console's schools and companies are shown.
   Admin → **Order reviews** (area "Order reviews": See to read, Change to
   resubmit or reject; given to levels that manage levels, seen by levels
   that see Enrollments). Same checks and audit, under the admin's email.
+
+## Certificates issued in the Command Center (2026-12-23)
+
+The instructor issues the official certificate in the Command Center. The
+console uploads it here, and NexusLMS attaches it to the student's
+enrollment, shows it in the student's profile and tells the student. NexusLMS
+issues no certificate of its own at these schools; what it files itself is
+the Student Acknowledgement, which is not a certificate.
+
+```
+POST /v1/console/enrollments/{lms_enrollment_id}/certificates?as={ops_user_email}
+```
+
+```json
+{ "format_version": "1",
+  "issuance_serial": "CERT-20261221-F31084201-A9C2E1",
+  "school": null,
+  "ean": "LNS-20261218-XXXX", "dmz_student_id": "dmz_01…",
+  "course_sku": "AEA-L2", "completion_date": "12/21/2026",
+  "filename": "Doe_John_AEA-L2_20261221.pdf", "content_type": "application/pdf",
+  "sha256": "…", "pdf_base64": "…",
+  "redacted_sha256": "…", "redacted_pdf_base64": "…",
+  "supersedes": null }
+```
+
+- **Who may send it:** a console with `students` switched on, and an `as`
+  user whose rule allows students (the same as change orders).
+- **`lms_enrollment_id`** is the enrollment's `lms_enrollment_id` from
+  `GET /v1/console/enrollments`. Two schools can use the same number. If
+  they do, the answer is `409 ambiguous_enrollment` listing the schools; send
+  `school` (the enrollment's `school`) to pick one.
+- **Checked before it travels.** Each failure is answered at once and
+  nothing is sent:
+  - `ean` must be the enrollment's EAN. A RETAIL enrollment takes none, or
+    `"RETAIL"` (`ean_mismatch`).
+  - `dmz_student_id`, when sent, must be the enrollment's student
+    (`student_mismatch`).
+  - Both files must be valid base64 (`invalid_base64`), start with `%PDF-`
+    (`not_a_pdf`), match their SHA-256 (`sha256_mismatch`) and be at most
+    5 MB each (`413 too_large`).
+  - `filename` ends in `.pdf` and has no path characters.
+  - A removed enrollment takes no certificate (`enrollment_cancelled`).
+- **The redacted copy** is the same certificate without the SSN, license
+  number and date of birth. Consoles and portals only ever get this copy.
+- **Idempotent on `issuance_serial`.** The same serial with the same files
+  returns the same receipt. The same serial with different files is
+  `409 idempotency_conflict`. A serial another console already sent for the
+  school is `409 serial_taken`.
+- **Corrections:** send a new serial with `supersedes` set to the old one.
+  NexusLMS keeps the old version, marked as superseded.
+- **The answer is `202` with a receipt.** Read it back with
+  `GET /v1/console/student-requests/{receipt}`. The line's `result.status`
+  is one of:
+  - `attached`, with `lms_certificate_id` and `version`;
+  - `already_attached`;
+  - `refused`, with a `message`.
+- **The files don't stay on the DMZ.** Both PDFs travel encrypted, outside
+  the request's lines, and are deleted once NexusLMS has them. The request
+  keeps only the serial, filename and SHA-256s.
+- **Downloading it afterwards.** Once attached, the certificate shows under
+  `enrollments[].certificates[]` like any certificate: `number` is the
+  issuance serial, `version` is set, and `cancelled_at` marks a superseded
+  version. Its `redacted_copy.download` serves the redacted copy, once it
+  has reached this DMZ.
+- **NexusLMS tells the student.** The student gets a dashboard note and an
+  email with a sign-in link, never the PDF, and every download is audited.
+  The Command Center should not email the certificate to the student itself.

@@ -11,6 +11,7 @@ use App\Models\SchoolStudent;
 use App\Services\Enroll\Catalogs;
 use App\Services\Enroll\SunInbox;
 use App\Services\Relay\Handup;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -32,7 +33,7 @@ class StudentRequests
 {
     public const KIND = 'students';
 
-    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status', 'enrollment_restore', 'duplicate_link'];
+    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status', 'enrollment_restore', 'duplicate_link', 'certificate_upload'];
 
     /** The console's removal reason categories (LEXaiNOVA SOP v1.0, user 2026-12-17). */
     public const CATEGORIES = ['group_leader_request', 'dropout_no_show', 'suspended_disciplinary', 'course_not_required', 'other'];
@@ -171,7 +172,7 @@ class StudentRequests
      *
      * @return array{0: int, 1: array}
      */
-    public function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit): array
+    public function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit, string $kind = self::KIND, array $sensitive = []): array
     {
         if ($lines === []) {
             return [422, ['error' => 'nothing_to_do', 'message' => 'No enrollment to revoke and no login of this student at a school in this console\'s scope.']];
@@ -180,16 +181,18 @@ class StudentRequests
         $reason = mb_substr(trim((string) $body['reason']), 0, 2000);
         $category = $body['reason_category'];
         $lines = array_map(fn ($l, $i) => ['index' => $i] + $l + ['reason' => $reason, 'reason_category' => $category, 'by' => $by, 'console' => $access->console->name], $lines, array_keys($lines));
-        $key = self::KIND.':'.$body['request_id'];
+        $key = $kind.':'.$body['request_id'];
         $hash = hash('sha256', json_encode([$person->dmz_id, $audit, array_map(fn ($l) => array_diff_key($l, ['by' => 1, 'console' => 1]), $lines)]));
         if ($existing = EnrollmentRequest::where('console_id', $access->console->id)->where('idempotency_key', $key)->first()) {
             return $existing->body_hash === $hash
                 ? [202, self::data($existing)]
                 : [409, ['error' => 'idempotency_conflict', 'message' => 'This request_id was used before with different content.']];
         }
-        $request = DB::transaction(function () use ($access, $person, $body, $lines, $key, $hash, $by, $reason, $audit) {
+        $request = DB::transaction(function () use ($access, $person, $body, $lines, $key, $hash, $by, $reason, $audit, $kind, $sensitive) {
             $request = EnrollmentRequest::create([
-                'receipt' => 'enr_'.Str::lower((string) Str::ulid()), 'console_id' => $access->console->id, 'kind' => self::KIND,
+                'receipt' => 'enr_'.Str::lower((string) Str::ulid()), 'console_id' => $access->console->id, 'kind' => $kind,
+                // A Command Center certificate's two PDFs (2026-12-23): encrypted, deleted once the Sun has them.
+                'sensitive' => $sensitive === [] ? null : Crypt::encryptString(json_encode($sensitive)),
                 'requested_by' => $by, 'idempotency_key' => $key, 'body_hash' => $hash, 'order_id' => (string) $body['request_id'],
                 'source' => 'console', 'status' => 'received', 'lines' => $lines,
                 'results' => array_map(fn ($l) => ['index' => $l['index'], 'status' => 'accepted'], $lines),
@@ -204,7 +207,7 @@ class StudentRequests
         });
         if (Seats::isSun()) { // written on the Sun itself: straight into its inbox for NexusLMS
             $this->inbox->collect(null, [Handup::request($request)]);
-            $request->update(['collected_at' => now(), 'status' => 'collected']);
+            $request->update(['collected_at' => now(), 'status' => 'collected', 'sensitive' => null]); // the inbox holds them now
         }
 
         return [202, self::data($request->fresh())];
@@ -229,6 +232,9 @@ class StudentRequests
                 'index' => $l['index'], 'type' => $l['type'] ?? null, 'school' => $l['school_id'] ?? null,
                 'id' => $l['dmz_enrollment_id'] ?? null, 'lms_enrollment_id' => $l['lms_enrollment_id'] ?? null,
                 'course_code' => $l['course_code'] ?? null, 'lms_user_id' => $l['lms_user_id'] ?? null,
+                // A Command Center certificate (2026-12-23): what was sent, never the files.
+                'issuance_serial' => $l['issuance_serial'] ?? null, 'supersedes' => $l['supersedes'] ?? null,
+                'filename' => $l['filename'] ?? null, 'sha256' => $l['sha256'] ?? null, 'redacted_sha256' => $l['redacted_sha256'] ?? null,
                 'active' => $l['active'] ?? null, 'unlink' => $l['unlink'] ?? null,
             ], fn ($v) => $v !== null) + ['result' => array_diff_key($results->get($l['index']) ?? ['status' => 'accepted'], ['index' => 1])])->values()->all(),
         ];

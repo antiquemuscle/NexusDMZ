@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Console;
 use App\Models\EnrollmentRequest;
 use App\Models\Person;
 use App\Services\ConsoleAccess;
+use App\Services\ConsoleCertificates;
 use App\Services\DuplicateResolutions;
 use App\Services\StudentRequests;
 use Illuminate\Http\JsonResponse;
@@ -150,7 +151,7 @@ class StudentController extends ConsoleController
         if (! $access instanceof ConsoleAccess) {
             return $access;
         }
-        $r = EnrollmentRequest::where('console_id', $access->console->id)->where('kind', StudentRequests::KIND)->where('receipt', $receipt)->first();
+        $r = EnrollmentRequest::where('console_id', $access->console->id)->whereIn('kind', [StudentRequests::KIND, ConsoleCertificates::KIND])->where('receipt', $receipt)->first();
 
         return $r ? $this->ok(['data' => StudentRequests::data($r)]) : $this->error('not_found', 404);
     }
@@ -218,5 +219,41 @@ class StudentController extends ConsoleController
         }
 
         return $this->answer($duplicates->rollback($access, $receipt, $v->validated()));
+    }
+
+    /**
+     * POST /v1/console/enrollments/{lms_enrollment_id}/certificates (NexusLMS
+     * intent/50, 2026-12-23): a certificate the instructor issued in the
+     * Command Center, for NexusLMS to attach to the enrollment. 202 with a
+     * receipt; GET /v1/console/student-requests/{receipt} shows attached or
+     * refused. Idempotent on issuance_serial.
+     */
+    public function certificate(Request $request, int $lmsEnrollmentId, ConsoleCertificates $certificates)
+    {
+        $access = $this->writer($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $v = Validator::make($request->all(), [
+            'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
+            'issuance_serial' => ['required', 'string', 'min:6', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'school' => ['nullable', 'string', 'size:26'],
+            'ean' => ['nullable', 'string', 'max:64'],
+            'dmz_student_id' => ['nullable', 'string', 'max:64'],
+            'course_sku' => ['nullable', 'string', 'max:120'],
+            'completion_date' => ['nullable', 'string', 'max:20'],
+            'filename' => ['required', 'string', 'max:200', 'regex:#^[^/\\\\:*?"<>|]+\.pdf$#i'],
+            'content_type' => ['nullable', 'in:application/pdf'],
+            'sha256' => ['required', 'string', 'size:64', 'regex:/^[0-9a-fA-F]{64}$/'],
+            'pdf_base64' => ['required', 'string'],
+            'redacted_sha256' => ['required', 'string', 'size:64', 'regex:/^[0-9a-fA-F]{64}$/'],
+            'redacted_pdf_base64' => ['required', 'string'],
+            'supersedes' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/', 'different:issuance_serial'],
+        ]);
+        if ($v->fails()) {
+            return $this->error('invalid', 422, ['errors' => $v->errors()->toArray()]);
+        }
+
+        return $this->answer($certificates->upload($access, $lmsEnrollmentId, $v->validated()));
     }
 }

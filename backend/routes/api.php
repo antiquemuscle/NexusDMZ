@@ -95,6 +95,8 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::get('/students/{dmzId}/duplicates/{retireId}', [ConsoleStudentController::class, 'duplicatePreview']);
     Route::post('/students/{dmzId}/duplicates/{retireId}/resolve', [ConsoleStudentController::class, 'duplicateResolve']);
     Route::post('/duplicate-resolutions/{receipt}/rollback', [ConsoleStudentController::class, 'duplicateRollback'])->where('receipt', 'enr_[0-9a-z]{26}');
+    // NexusLMS intent/50 (2026-12-23): a certificate the instructor issued in the Command Center.
+    Route::post('/enrollments/{lmsEnrollmentId}/certificates', [ConsoleStudentController::class, 'certificate'])->whereNumber('lmsEnrollmentId');
     Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
     // 2026-12-19: order review, lines held at this DMZ for Command Center to correct and resubmit, or reject.
     Route::get('/reviews', [ReviewController::class, 'index']);
