@@ -6,7 +6,7 @@ namespace App\Services\Field;
  * The shape of a practical enrollment and of a preference record, as
  * validation rules (instructor API 4.3b and 4.4). Only these fields are
  * kept: whatever else arrives is dropped, so nothing about the student
- * beyond the enrollment ever reaches the instructor DMZ.
+ * beyond their name ever reaches the instructor DMZ.
  */
 final class PracticalRules
 {
@@ -25,7 +25,8 @@ final class PracticalRules
             "{$p}student" => ['required', 'array'],
             "{$p}student.first_name" => ['required', 'string', 'max:255'],
             "{$p}student.last_name" => ['required', 'string', 'max:255'],
-            "{$p}student.email" => ['nullable', 'email', 'max:255'],
+            // Accepted from older senders and dropped (2026-12-26): no student email is kept.
+            "{$p}student.email" => ['nullable', 'string', 'max:255'],
             "{$p}course" => ['required', 'array'],
             "{$p}course.id" => ['required', 'integer'],
             "{$p}course.title" => ['required', 'string', 'max:255'],
@@ -37,6 +38,9 @@ final class PracticalRules
             "{$p}lessons.*.expected_hours" => ['nullable', 'numeric', 'min:0'],
             "{$p}lessons.*.required_documents" => ['array'],
             "{$p}lessons.*.required_documents.*" => ['string', 'max:64'],
+            // Dismissals a school admin allowed a retest for (2026-12-26): the lesson can be claimed again.
+            "{$p}lessons.*.retests_allowed" => ['array', 'max:20'],
+            "{$p}lessons.*.retests_allowed.*" => ['uuid'],
             "{$p}lessons.*.items" => ['present', 'array', 'max:100'],
             "{$p}lessons.*.items.*.key" => ['required', 'string', 'max:120'],
             "{$p}lessons.*.items.*.label" => ['required', 'string', 'max:255'],
@@ -75,12 +79,13 @@ final class PracticalRules
             'lms_enrollment_id' => (int) $e['lms_enrollment_id'], 'code' => $e['code'], 'status' => $e['status'],
             'customer_id' => $e['customer_id'] ?? null,
             'company_code' => isset($e['company_code']) ? strtoupper($e['company_code']) : null,
-            'student' => ['first_name' => $e['student']['first_name'], 'last_name' => $e['student']['last_name'], 'email' => $e['student']['email'] ?? null],
+            'student' => ['first_name' => $e['student']['first_name'], 'last_name' => $e['student']['last_name']],
             'course' => ['id' => (int) $e['course']['id'], 'title' => $e['course']['title']],
             'lessons' => array_map(fn ($l) => [
                 'lesson_id' => (int) $l['lesson_id'], 'version' => (int) $l['version'], 'title' => $l['title'],
                 'template' => $l['template'] ?? null, 'expected_hours' => isset($l['expected_hours']) ? (float) $l['expected_hours'] : null,
                 'required_documents' => array_values($l['required_documents'] ?? []),
+            ] + (($l['retests_allowed'] ?? []) !== [] ? ['retests_allowed' => array_values(array_map('strtolower', $l['retests_allowed']))] : []) + [
                 'items' => array_map(fn ($i) => array_filter([
                     'key' => $i['key'], 'label' => $i['label'], 'kind' => $i['kind'],
                     'required_to_pass' => (bool) ($i['required_to_pass'] ?? false), 'client_visible' => (bool) ($i['client_visible'] ?? false),

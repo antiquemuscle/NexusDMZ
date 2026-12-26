@@ -25,7 +25,7 @@ class PracticalRelay
 {
     public const DISK = 'local';
 
-    public const KINDS = ['result', 'class_set', 'class_cancelled'];
+    public const KINDS = ['result', 'class_set', 'class_cancelled', 'class_done'];
 
     /** What an instructor DMZ handed up. @return int new items */
     public function collect(Satellite $s, array $up): int

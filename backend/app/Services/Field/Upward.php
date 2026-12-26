@@ -142,6 +142,9 @@ class Upward
                 'recorded_at' => $a['recorded_at'] ?? null, 'certificate_issued' => (bool) ($a['certificate_issued'] ?? false),
             ]);
             AuditEntry::record('result_answered', "practical {$r->claim->enrollment->code}", ['result' => $r->uid, 'status' => $a['status'], 'outcome' => $a['outcome'] ?? null], 'the Sun');
+            if ($r->kind === 'attempt' && in_array($a['status'], ['recorded', 'refused'], true)) {
+                app(Dispatch::class)->studentDone($r->claim, 'finished'); // the student's last lesson of the class
+            }
             $n++;
         }
 

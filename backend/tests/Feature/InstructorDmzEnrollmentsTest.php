@@ -79,7 +79,7 @@ class InstructorDmzEnrollmentsTest extends IntakeTestCase
         $this->assertStringNotContainsString('900-12-3456', $json);
         $this->assertStringNotContainsString('1990-01-01', $json);
         $this->assertStringNotContainsString('never kept', $json);
-        $this->assertSame('jordan@example.com', $row->student['email']);
+        $this->assertEquals(['first_name' => 'Jordan', 'last_name' => 'Example'], $row->student); // no email kept (2026-12-26)
         $this->assertSame(175, $row->lessons[0]['items'][0]['pass_mark']);
 
         $prefs = ['lms_enrollment_id' => 501, 'preferred_date' => '2026-12-19', 'alternate_date' => '2026-12-20', 'locations' => ['DFW Local', 'Waco / Central TX'], 'entered_by' => 'student'];

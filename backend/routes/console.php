@@ -29,6 +29,7 @@ use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
 use App\Services\Enroll\OrderReviews;
 use App\Services\Feed;
+use App\Services\Field\Claims;
 use App\Services\Field\Dispatch;
 use App\Services\Hubs;
 use App\Services\Keys;
@@ -466,6 +467,9 @@ Artisan::command('dmz:heartbeat:thresholds {--warning= : missed beats in a row b
     $s = Heartbeat::SECONDS;
     $this->info(($sat ? $sat->name : 'Every satellite').": alert after {$t['warning']} missed beats in a row (".($t['warning'] * $s)." s), critical after {$t['critical']} (".($t['critical'] * $s).' s).');
 })->purpose('On the Sun: show or set how many missed heartbeats are allowed');
+
+// Practical claims past their expiry are released and NexusLMS told (class_done), user 2026-12-26.
+Schedule::call(fn () => app(Claims::class)->expire())->everyFifteenMinutes()->name('field-claims:expire')->withoutOverlapping();
 
 // Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();

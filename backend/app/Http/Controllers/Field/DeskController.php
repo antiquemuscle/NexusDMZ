@@ -119,7 +119,14 @@ class DeskController
             return $this->err('claim_not_found', 404);
         }
 
-        return $this->claims->release($c, $i->email) ? response()->noContent() : $this->err('claim_has_results', 409);
+        // Why one student's lesson is given up (2026-12-26): told to NexusLMS with class_done, neutral words only.
+        $reason = $request->validate(['reason' => ['nullable', 'in:no_show,rescheduled,released']])['reason'] ?? 'released';
+        if (! $this->claims->release($c, $i->email, $reason)) {
+            return $this->err('claim_has_results', 409);
+        }
+        app(Dispatch::class)->studentDone($c->fresh(), $reason);
+
+        return response()->noContent();
     }
 
     /** 4.3a: a whole class. */

@@ -186,7 +186,13 @@ Claiming a lesson you already hold gives the same claim back.
 
 - `GET /claims`: your live claims and those with results sent.
 - `DELETE /claims/{id}`: `204`, or `409 claim_has_results` once results
-  have arrived.
+  have arrived. Optional body `{"reason": "no_show" | "rescheduled" |
+  "released"}` (default `released`): neutral words only, never a medical
+  or ADA reason. When it was the student's last open lesson in a
+  dispatched class, NexusLMS is told (`class_done`, 4.8).
+- A claim is released by itself **7 days after the session date** if no
+  result came (checked every 15 minutes), with the same notice
+  (`reason: "expired"`).
 
 ### 4.3a Claim a whole session: `POST /sessions`
 
@@ -269,8 +275,7 @@ The record is sent when it's first filled in and again on every change:
   "school_id": "01m9…",
   "customer_id": "…",
   "course": { "id": 41, "title": "Live Practicals: Level III" },
-  "student": { "first_name": "Jordan", "last_name": "Example",
-               "email": "jordan@example.com" },
+  "student": { "first_name": "Jordan", "last_name": "Example" },
   "preferred_date": "2026-12-19",
   "alternate_date": "2026-12-20",
   "locations": ["DFW Local", "Waco / Central TX"],
@@ -507,6 +512,7 @@ file (same SHA-256), the instructor DMZ deletes its copy.
   "status": "recorded",
   "outcome": "passed",
   "files_missing": [],
+  "files_wanted": [],
   "recorded_at": "2026-12-14T17:02:11Z",
   "certificate_issued": false
 }
@@ -514,7 +520,7 @@ file (same SHA-256), the instructor DMZ deletes its copy.
 
 | `status` | Meaning |
 |---|---|
-| `received` | Here; files still wanted (`files_missing`). |
+| `received` | Here; files still wanted (`files_missing` by `file_ref`; `files_wanted` with each `file_id` and upload path, to resume after a dropped connection). Resending the identical `POST /results` body answers the same; a body that differs at all is `409 result_conflict`. |
 | `filed` | All files here; waiting for the Sun. |
 | `at_sun` | The Sun has it; waiting for NexusLMS. |
 | `recorded` | NexusLMS accepted the grade and loaded the fields and files. `outcome` is the grade: `passed`, `retest_needed` or `held` (a dismissal). |
@@ -524,11 +530,24 @@ file (same SHA-256), the instructor DMZ deletes its copy.
 ### 4.8 Dispatch: proposed classes (`GET /offers`, `POST /offers/{offer_id}/claim`)
 
 From the students' "When and where" choices (4.3b), Operations groups the
-students waiting for a class: first by course and **preferred date**, then
-at the **location** that fits the most of them (first choice 3 points, any
-other choice 1). Each student is tagged with how well it fits:
-`EXACT_DATE_LOC1`, `EXACT_DATE_BACKUP_LOC`, or `BEST_FIT_DATE_CONSOLIDATED`
-(a location they didn't choose). Up to 40 students per class. Grouping again
+students waiting for a class: first by course and **date**, then at the
+**location** that fits the most of them (first choice 3 points, any other
+choice 1).
+
+**The alternate date fills classes** (user, 2026-12-26). Each student
+starts on their preferred date (their alternate, if the preferred has
+passed). A student with an alternate date moves to it when more students
+are on that date than in the class they'd leave, and it isn't full. This
+repeats until nobody moves.
+
+Each student is tagged with how well the class fits them:
+
+| On their | First hub | Another hub they chose | A hub they didn't choose |
+|---|---|---|---|
+| preferred date | `EXACT_DATE_LOC1` | `EXACT_DATE_BACKUP_LOC` | `BEST_FIT_DATE_CONSOLIDATED` |
+| alternate date | `ALT_DATE_LOC1` | `ALT_DATE_BACKUP_LOC` | `ALT_DATE_OTHER_LOC` |
+
+Up to 40 students per class. Grouping again
 replaces the classes nobody has claimed; claimed classes stay.
 
 `GET /offers` lists the proposed classes at **your** locations (Operations
@@ -550,7 +569,18 @@ their packages, `location`). Later claims get `409 offer_taken`; an offer
 not at your locations is `404 offer_not_found`. NexusLMS is told the
 student's class is set (date and place), which locks their "When and
 where" panel. Releasing the session (`DELETE /sessions/{id}`) cancels the
-class and tells NexusLMS, so the students choose again.
+class and tells NexusLMS (`class_cancelled`), so the students choose again.
+
+**The panel opens again per student** when their part of the class is over
+(`class_done`): every lesson claimed for them in it has a final answer
+from NexusLMS (`recorded` or `refused`), was released, or expired. Sent
+once per student, with `reason` `finished`, `no_show`, `rescheduled`,
+`released` or `expired`. One lesson's result alone doesn't open it.
+
+**A dismissal stays closed.** After a `held` result the lesson can't be
+claimed or dispatched until a school admin allows a retest in NexusLMS,
+which sends the enrollment again with that result in the lesson's
+`retests_allowed`.
 
 ## 5. Who sees what
 

@@ -93,6 +93,12 @@ class Lookup
             return ['status' => $last->status === 'refused' ? 'available' : 'awaiting_record'];
         }
 
+        // A dismissal ("held") stays closed until a school admin allows a retest in NexusLMS (2026-12-26).
+        $retests = collect($p->lessons)->firstWhere('lesson_id', $lessonId)['retests_allowed'] ?? [];
+        if ($last->outcome === 'held' && in_array(strtolower($last->uid), (array) $retests, true)) {
+            return ['status' => 'retest_needed'];
+        }
+
         return ['status' => match ($last->outcome) {
             'passed' => 'passed', 'held' => 'held', default => 'retest_needed'
         }];

@@ -208,6 +208,8 @@ class Results
         return [
             'result_id' => $result->uid, 'status' => $result->status, 'outcome' => $result->outcome,
             'files_missing' => $result->files()->whereNull('path')->pluck('file_ref')->all(),
+            // To resume uploads after a dropped connection (2026-12-26): the same list POST /results answers with.
+            'files_wanted' => $this->answer($result)['files_wanted'],
             'items_missing' => $result->items_missing, 'mismatches' => $result->mismatches,
             'recorded_at' => $result->recorded_at?->toIso8601ZuluString(), 'certificate_issued' => $result->certificate_issued,
         ] + ($result->status === 'refused' ? ['reason' => $result->refusal_reason] : []);

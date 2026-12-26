@@ -10,6 +10,7 @@ use App\Models\FieldLocation;
 use App\Models\FieldOffer;
 use App\Models\FieldOfferStudent;
 use App\Models\FieldOutbox;
+use App\Models\FieldResult;
 use App\Models\Hub;
 use App\Models\Instructor;
 use App\Models\PracticalEnrollment;
@@ -40,8 +41,10 @@ class Dispatch
         $inOffer = FieldOfferStudent::whereHas('offer', fn ($q) => $q->where('status', 'proposed'))->pluck('practical_enrollment_id');
         $claimed = FieldClaim::live()->pluck('practical_enrollment_id');
 
+        $today = now(config('dmz.local_timezone'))->toDateString();
+
         return PracticalEnrollment::where('status', 'open')
-            ->whereRaw("preferences->>'preferred_date' >= ?", [now(config('dmz.local_timezone'))->toDateString()])
+            ->where(fn ($q) => $q->whereRaw("preferences->>'preferred_date' >= ?", [$today])->orWhereRaw("preferences->>'alternate_date' >= ?", [$today]))
             ->whereNotIn('id', $inOffer->merge($claimed)->unique()->all())
             ->orderBy('id')->get()
             ->filter(fn (PracticalEnrollment $p) => collect($p->lessons)->contains(fn ($l) => Lookup::claimable($this->lookup->lessonState($p, $l['lesson_id'])['status'])))
@@ -62,7 +65,8 @@ class Dispatch
             $offers = $students = 0;
             $noLocation = [];
             // Round 10: a class never mixes companies (a hub is approved by one company's MSA).
-            $cohorts = $this->waiting()->groupBy(fn (PracticalEnrollment $p) => implode('|', [$p->school_uid, $p->course['id'] ?? 0, $p->preferences['preferred_date'], $p->company_code ?: Hub::RETAIL]));
+            $dates = $this->dates($waiting = $this->waiting());
+            $cohorts = $waiting->groupBy(fn (PracticalEnrollment $p) => $this->base($p).'|'.$dates[$p->id]);
             foreach ($cohorts as $cohort) {
                 $location = $this->bestFit($cohort);
                 if (! $location) {
@@ -74,9 +78,9 @@ class Dispatch
                 foreach ($cohort->chunk(FieldClass::MAX_STUDENTS) as $chunk) {
                     $offer = FieldOffer::create(['school_uid' => $first->school_uid, 'school_name' => $first->school_name,
                         'course_id' => $first->course['id'] ?? 0, 'course_title' => $first->course['title'] ?? '',
-                        'session_date' => $first->preferences['preferred_date'], 'field_location_id' => $location->id]);
+                        'session_date' => $dates[$first->id], 'field_location_id' => $location->id]);
                     foreach ($chunk as $p) {
-                        $offer->students()->create(['practical_enrollment_id' => $p->id, 'fit' => $this->fit($p, $location)]);
+                        $offer->students()->create(['practical_enrollment_id' => $p->id, 'fit' => $this->fit($p, $location, $dates[$p->id])]);
                         $students++;
                     }
                     $offers++;
@@ -86,6 +90,57 @@ class Dispatch
 
             return ['offers' => $offers, 'students' => $students, 'no_location' => $noLocation];
         });
+    }
+
+    /** School, course and company: a class never mixes them (round 10). */
+    private function base(PracticalEnrollment $p): string
+    {
+        return implode('|', [$p->school_uid, $p->course['id'] ?? 0, $p->company_code ?: Hub::RETAIL]);
+    }
+
+    /**
+     * Each waiting student's class date (user, 2026-12-26: the alternate
+     * date is there to help fill classes). Everyone starts on their
+     * preferred date (the alternate if the preferred has passed). Then a
+     * student moves to their other date when more students are on it than
+     * the class they'd leave (themselves not counted), and it is not full
+     * (40). Repeated until nobody moves: each move makes a bigger class out
+     * of a smaller one, so it always ends.
+     *
+     * @param  Collection<int, PracticalEnrollment>  $waiting
+     * @return array<int, string> enrollment id => YYYY-MM-DD
+     */
+    private function dates(Collection $waiting): array
+    {
+        $today = now(config('dmz.local_timezone'))->toDateString();
+        $options = $at = [];
+        foreach ($waiting as $p) {
+            $o = array_values(array_unique(array_filter([$p->preferences['preferred_date'] ?? null, $p->preferences['alternate_date'] ?? null],
+                fn ($d) => is_string($d) && $d >= $today)));
+            $options[$p->id] = $o;
+            $at[$p->id] = $o[0];
+        }
+        $size = fn (string $base, string $date) => count(array_filter($at, fn ($d, $id) => $d === $date && $this->base($waiting->firstWhere('id', $id)) === $base, ARRAY_FILTER_USE_BOTH));
+        for ($round = 0; $round < 100; $round++) {
+            $moved = false;
+            foreach ($waiting as $p) {
+                if (count($options[$p->id]) < 2) {
+                    continue;
+                }
+                $other = $options[$p->id][0] === $at[$p->id] ? $options[$p->id][1] : $options[$p->id][0];
+                $base = $this->base($p);
+                $there = $size($base, $other);
+                if ($there > $size($base, $at[$p->id]) - 1 && $there < FieldClass::MAX_STUDENTS) {
+                    $at[$p->id] = $other;
+                    $moved = true;
+                }
+            }
+            if (! $moved) {
+                break;
+            }
+        }
+
+        return $at;
     }
 
     /** The location with the most points across the cohort (ties: more first choices, then name). */
@@ -140,9 +195,19 @@ class Dispatch
         return array_values(array_unique($ids));
     }
 
-    private function fit(PracticalEnrollment $p, FieldLocation $location): string
+    /**
+     * How well the class fits the student. On their preferred date:
+     * EXACT_DATE_LOC1 (first hub), EXACT_DATE_BACKUP_LOC (another hub they
+     * chose), BEST_FIT_DATE_CONSOLIDATED (a hub they didn't choose; name kept
+     * for the kiosk). On their alternate date: ALT_DATE_LOC1,
+     * ALT_DATE_BACKUP_LOC, ALT_DATE_OTHER_LOC.
+     */
+    private function fit(PracticalEnrollment $p, FieldLocation $location, string $date): string
     {
         $rank = array_search($location->id, $this->choices($p, FieldLocation::where('active', true)->get()->keyBy('id')), true);
+        if ($date !== ($p->preferences['preferred_date'] ?? null)) {
+            return $rank === 0 ? 'ALT_DATE_LOC1' : ($rank === false ? 'ALT_DATE_OTHER_LOC' : 'ALT_DATE_BACKUP_LOC');
+        }
 
         return $rank === 0 ? 'EXACT_DATE_LOC1' : ($rank === false ? 'BEST_FIT_DATE_CONSOLIDATED' : 'EXACT_DATE_BACKUP_LOC');
     }
@@ -226,10 +291,48 @@ class Dispatch
             return;
         }
         $offer->update(['status' => 'cancelled']);
+        // class_cancelled says it all: no class_done for these students afterwards.
+        FieldOfferStudent::where('field_offer_id', $offer->id)->whereNull('done_at')->update(['done_at' => now()]);
         foreach ($offer->students as $s) {
             FieldOutbox::create(['kind' => 'class_cancelled', 'practical_enrollment_id' => $s->practical_enrollment_id, 'payload' => [
                 'school_uid' => $s->enrollment->school_uid, 'lms_enrollment_id' => $s->enrollment->lms_enrollment_id, 'session_date' => $offer->session_date->toDateString(),
             ]]);
         }
+    }
+
+    /**
+     * A student's part of a dispatched class is over (Hal's review, user
+     * 2026-12-26): every lesson claimed for them in it has a final answer
+     * from NexusLMS, was released (no-show, rescheduled) or expired.
+     * NexusLMS is told once (class_done), so "When and where" opens again
+     * for a retest or a new date; a dismissal still waits for the school.
+     * Sent only for classes claimed from dispatch, the ones that lock it.
+     */
+    public function studentDone(FieldClaim $claim, string $reason): void
+    {
+        if (! $claim->field_class_id) {
+            return;
+        }
+        $offer = FieldOffer::where('field_class_id', $claim->field_class_id)->where('status', 'claimed')->first();
+        $seat = $offer ? FieldOfferStudent::where('field_offer_id', $offer->id)->where('practical_enrollment_id', $claim->practical_enrollment_id)->whereNull('done_at')->first() : null;
+        if (! $seat) {
+            return;
+        }
+        $claims = FieldClaim::where('field_class_id', $claim->field_class_id)->where('practical_enrollment_id', $claim->practical_enrollment_id)->get();
+        $results = FieldResult::whereIn('field_claim_id', $claims->pluck('id'))->where('kind', 'attempt')->get()->keyBy('field_claim_id');
+        foreach ($claims as $c) {
+            $r = $results[$c->id] ?? null;
+            $over = $r ? in_array($r->status, ['recorded', 'refused'], true) : ($c->status !== 'active' || $c->expires_at->isPast());
+            if (! $over) {
+                return;
+            }
+        }
+        $seat->update(['done_at' => now()]);
+        $p = PracticalEnrollment::find($claim->practical_enrollment_id);
+        FieldOutbox::create(['kind' => 'class_done', 'practical_enrollment_id' => $p->id, 'payload' => [
+            'school_uid' => $p->school_uid, 'lms_enrollment_id' => $p->lms_enrollment_id, 'session_date' => $offer->session_date->toDateString(),
+            'reason' => $results->isNotEmpty() ? 'finished' : $reason,
+        ]]);
+        AuditEntry::record('class_done', "practical {$p->code}", ['session_date' => $offer->session_date->toDateString(), 'reason' => $results->isNotEmpty() ? 'finished' : $reason], 'dispatch');
     }
 }

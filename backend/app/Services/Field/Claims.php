@@ -41,8 +41,12 @@ class Claims
             }
             $result = DB::transaction(function () use ($i, $p, $lesson, $class) {
                 // An expired claim gives the lesson back first.
-                FieldClaim::where('practical_enrollment_id', $p->id)->where('lesson_id', $lesson['lesson_id'])->where('status', 'active')
-                    ->where('expires_at', '<=', now())->lockForUpdate()->update(['status' => 'released', 'released_at' => now(), 'released_by' => 'expired']);
+                $expired = FieldClaim::where('practical_enrollment_id', $p->id)->where('lesson_id', $lesson['lesson_id'])->where('status', 'active')
+                    ->where('expires_at', '<=', now())->lockForUpdate()->get();
+                foreach ($expired as $old) {
+                    $old->update(['status' => 'released', 'released_at' => now(), 'released_by' => 'expired']);
+                    app(Dispatch::class)->studentDone($old, 'expired'); // its class may now be over for the student
+                }
                 $state = $this->lookup->lessonState($p, $lesson['lesson_id'], $i);
                 if ($state['status'] === 'mine') {
                     return FieldClaim::where('uid', $state['claim_id'])->sole(); // already theirs: the same claim
@@ -102,15 +106,39 @@ class Claims
         ];
     }
 
-    public function release(FieldClaim $c, string $by): bool
+    public function release(FieldClaim $c, string $by, ?string $reason = null): bool
     {
         if ($c->status !== 'active' || $c->results()->exists()) {
             return false;
         }
         $c->update(['status' => 'released', 'released_at' => now(), 'released_by' => $by]);
-        AuditEntry::record('lesson_claim_released', "practical {$c->enrollment->code}", ['claim' => $c->uid, 'lesson_id' => $c->lesson_id], $by);
+        AuditEntry::record('lesson_claim_released', "practical {$c->enrollment->code}", array_filter(['claim' => $c->uid, 'lesson_id' => $c->lesson_id, 'reason' => $reason]), $by);
 
         return true;
+    }
+
+    /**
+     * Claims past their expiry (7 days after the session date) are released
+     * on a schedule (2026-12-26), and NexusLMS told for each student of a
+     * dispatched class, so no "When and where" stays locked on an old date.
+     *
+     * @return int claims released
+     */
+    public function expire(): int
+    {
+        $n = 0;
+        FieldClaim::with('enrollment')->where('status', 'active')->where('expires_at', '<=', now())->orderBy('id')
+            ->each(function (FieldClaim $c) use (&$n) {
+                if ($c->results()->exists()) {
+                    return; // a result is on its way; the answer ends it
+                }
+                $c->update(['status' => 'released', 'released_at' => now(), 'released_by' => 'expired']);
+                AuditEntry::record('lesson_claim_expired', "practical {$c->enrollment->code}", ['claim' => $c->uid, 'lesson_id' => $c->lesson_id], 'scheduler');
+                app(Dispatch::class)->studentDone($c, 'expired');
+                $n++;
+            });
+
+        return $n;
     }
 
     /** Give a whole class up: its claims without results are released; a dispatched class is cancelled and NexusLMS told. */

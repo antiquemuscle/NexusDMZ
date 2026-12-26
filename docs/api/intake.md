@@ -222,10 +222,10 @@ name change. Keyed by the school and `lms_enrollment_id`.
 { "format_version": "1", "enrollments": [ {
   "lms_enrollment_id": 501, "code": "K7M4-9X2P-QR8D", "status": "open",
   "customer_id": "cust-41",
-  "student": { "first_name": "Jordan", "last_name": "Example", "email": "jordan@example.com" },
+  "student": { "first_name": "Jordan", "last_name": "Example" },
   "course": { "id": 41, "title": "Live Practicals: Level III" },
   "lessons": [ { "lesson_id": 9001, "version": 3, "title": "Live-fire range (B-27)",
-    "template": "range_b27", "expected_hours": 2,
+    "template": "range_b27", "expected_hours": 2, "retests_allowed": ["7d0f6a2e-…"],
     "required_documents": ["release_rel_001", "host_range_waiver"],
     "items": [ { "key": "range_qualification.b27_score", "label": "B-27 score", "kind": "score",
                  "max": 250, "pass_mark": 175, "required_to_pass": true, "client_visible": true } ] } ],
@@ -279,7 +279,9 @@ first, each offered until it is answered.
   { "uid": "up_02…", "kind": "class_set", "lms_enrollment_id": 502,
     "payload": { "lms_enrollment_id": 502, "session_date": "2026-12-19", "location": "DFW Local" } },
   { "uid": "up_03…", "kind": "class_cancelled", "lms_enrollment_id": 503,
-    "payload": { "lms_enrollment_id": 503, "session_date": "2026-12-19" } } ] }
+    "payload": { "lms_enrollment_id": 503, "session_date": "2026-12-19" } },
+  { "uid": "up_04…", "kind": "class_done", "lms_enrollment_id": 504,
+    "payload": { "lms_enrollment_id": 504, "session_date": "2026-12-19", "reason": "no_show" } } ] }
 ```
 
 - `result`: fill the practical step's fields, load the files into the
@@ -287,7 +289,13 @@ first, each offered until it is answered.
   (intent/36 decisions 17-19, 23). A `correction` replaces the values of
   the result it `corrects`.
 - `class_set`: lock the student's "When and where" panel on that date and
-  place. `class_cancelled`: open it again (decision 28).
+  place. `class_cancelled`: the whole session was released; open it again
+  (decision 28). `class_done` (2026-12-26): the student's part of the
+  class is over (`reason`: `finished`, `no_show`, `rescheduled`, `released`,
+  `expired`); open it again, unless a dismissal waits for the school.
+- No student email is kept (2026-12-26): one sent by an older NexusLMS is
+  accepted and dropped. `lessons[].retests_allowed` lists the dismissals
+  (`result_id`s) a school admin allowed a retest for.
 - An item is offered only once all its files are at the Sun.
 
 `GET /v1/practical/files/{file_id}`: the file's bytes (check the size and
