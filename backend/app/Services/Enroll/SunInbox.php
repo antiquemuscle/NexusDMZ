@@ -143,11 +143,25 @@ class SunInbox
             }
             DB::transaction(function () use ($item, $res, $school, $neverChange) {
                 $lines = array_values($res['lines'] ?? []);
-                $item->update(['status' => 'done', 'result' => $lines, 'done_at' => now(), 'sensitive' => null]);
+                // Certificate fields (2026-12-26): the values never sit in the results; kept
+                // encrypted until they reach the console's DMZ, at most five minutes.
+                $types = collect($item->payload['lines'] ?? [])->pluck('type', 'index');
+                $released = [];
+                foreach ($lines as $i => $l) {
+                    if (array_key_exists('fields', $l)) {
+                        if (($types[$l['index'] ?? -1] ?? null) === 'certificate_fields' && ($l['status'] ?? '') === 'ready' && is_array($l['fields'])) {
+                            $released[(string) $l['index']] = $l['fields'];
+                        }
+                        unset($lines[$i]['fields']);
+                    }
+                }
+                $item->update(['status' => 'done', 'result' => $lines, 'done_at' => now(), 'sensitive' => null]
+                    + ($released === [] ? [] : ['released' => Crypt::encryptString(json_encode($released)), 'released_at' => now()]));
                 $item->request->update(['seq' => Seq::next()]);
                 Invitations::inboundUpdated($item->request, self::update($item->request)['status']);
                 if ($item->request->satellite_id === null) {
                     RequestUpdate::apply(self::update($item->request)); // written on the Sun itself (round 6)
+                    $item->update(['released' => null]); // kept with the request now
                 }
                 $byIndex = collect($item->payload['lines'])->keyBy('index');
                 // Lines the school refused go to review at their DMZ (user, 2026-12-19).
@@ -186,6 +200,10 @@ class SunInbox
     public static function update(InboundRequest $inbound): array
     {
         $items = $inbound->items()->get();
+        $released = [];
+        foreach ($items as $item) {
+            $released += $item->releasedValues(); // certificate fields on their way to the console's DMZ
+        }
         $lines = collect($inbound->refused)->map(fn ($l) => ['index' => $l['index'], 'status' => 'refused'] + array_intersect_key($l, array_flip(['code', 'message', 'key'])));
         foreach ($items as $item) {
             $results = collect($item->result ?? [])->keyBy('index');
@@ -203,6 +221,7 @@ class SunInbox
             default => 'completed',
         };
 
-        return ['kind' => 'enrollment_update', 'receipt' => $inbound->receipt, 'status' => $status, 'lines' => $lines->all()];
+        return ['kind' => 'enrollment_update', 'receipt' => $inbound->receipt, 'status' => $status, 'lines' => $lines->all()]
+            + ($released === [] ? [] : ['released' => $released]);
     }
 }

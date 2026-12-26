@@ -97,7 +97,11 @@ Route::prefix('console')->middleware(['dmz.kind:cluster', VerifyConsoleSignature
     Route::post('/duplicate-resolutions/{receipt}/rollback', [ConsoleStudentController::class, 'duplicateRollback'])->where('receipt', 'enr_[0-9a-z]{26}');
     // NexusLMS intent/50 (2026-12-23): a certificate the instructor issued in the Command Center.
     Route::post('/enrollments/{lmsEnrollmentId}/certificates', [ConsoleStudentController::class, 'certificate'])->whereNumber('lmsEnrollmentId');
-    Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', 'enr_[0-9a-z]{26}');
+    Route::get('/student-requests/{receipt}', [ConsoleStudentController::class, 'show'])->where('receipt', '(enr|cf)_[0-9a-z]{26}');
+    // Certificate fields and profile corrections (Henry's request, user 2026-12-26).
+    Route::post('/enrollments/{lmsEnrollmentId}/certificate-fields', [ConsoleStudentController::class, 'certificateFields'])->whereNumber('lmsEnrollmentId');
+    Route::get('/certificate-fields/{receipt}', [ConsoleStudentController::class, 'certificateFieldsPickup'])->where('receipt', 'cf_[0-9a-z]{26}');
+    Route::post('/students/{dmzId}/request-profile-correction', [ConsoleStudentController::class, 'profileCorrection']);
     // 2026-12-19: order review, lines held at this DMZ for Command Center to correct and resubmit, or reject.
     Route::get('/reviews', [ReviewController::class, 'index']);
     Route::get('/reviews/{uid}', [ReviewController::class, 'show'])->where('uid', 'rvw_[0-9a-z]{26}');

@@ -3,6 +3,7 @@
 namespace App\Services\Enroll;
 
 use App\Models\EnrollmentRequest;
+use App\Services\ConsoleCertificateFields;
 use App\Services\Seats;
 
 /**
@@ -31,5 +32,7 @@ class RequestUpdate
         OrderReviews::fromUpdate($r, $item['lines']);
         Invitations::orderUpdated($r->invitation_uid, $status);
         Seats::results($r, $item['lines']);
+        // Certificate fields (2026-12-26): kept encrypted apart from the results, once.
+        ConsoleCertificateFields::keep($r, (array) ($item['released'] ?? []));
     }
 }

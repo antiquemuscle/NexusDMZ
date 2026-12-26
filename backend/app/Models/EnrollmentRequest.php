@@ -12,13 +12,14 @@ class EnrollmentRequest extends Model
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['sensitive'];
+    protected $hidden = ['sensitive', 'released'];
 
     protected function casts(): array
     {
         return [
             'purchaser' => 'array', 'lines' => 'array', 'results' => 'array',
             'collected_at' => 'datetime', 'at_school_at' => 'datetime', 'completed_at' => 'datetime',
+            'released_at' => 'datetime', 'released_end_at' => 'datetime',
         ];
     }
 
@@ -37,6 +38,12 @@ class EnrollmentRequest extends Model
     public function sensitiveValues(): array
     {
         return $this->sensitive ? (array) json_decode(Crypt::decryptString($this->sensitive), true) : [];
+    }
+
+    /** Certificate fields NexusLMS released (2026-12-26), by line index; [] once read or expired. */
+    public function releasedValues(): array
+    {
+        return $this->released ? (array) json_decode(Crypt::decryptString($this->released), true) : [];
     }
 
     public function finished(): bool

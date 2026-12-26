@@ -27,6 +27,7 @@ use App\Models\SunKey;
 use App\Models\User;
 use App\Services\BacklogAlerts;
 use App\Services\CompanyLinks;
+use App\Services\ConsoleCertificateFields;
 use App\Services\Enroll\OrderReviews;
 use App\Services\Feed;
 use App\Services\Field\Claims;
@@ -470,6 +471,8 @@ Artisan::command('dmz:heartbeat:thresholds {--warning= : missed beats in a row b
 
 // Practical claims past their expiry are released and NexusLMS told (class_done), user 2026-12-26.
 Schedule::call(fn () => app(Claims::class)->expire())->everyFifteenMinutes()->name('field-claims:expire')->withoutOverlapping();
+// Certificate fields (2026-12-26): deleted five minutes after they arrive if the console never read them.
+Schedule::call(fn () => ConsoleCertificateFields::expire())->everyMinute()->name('certificate-fields:expire')->withoutOverlapping();
 
 // Every 15 seconds; each satellite is pushed when its own interval has passed (decision 77).
 Schedule::command('dmz:satellite:push --due')->everyFifteenSeconds()->withoutOverlapping();

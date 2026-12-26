@@ -33,7 +33,7 @@ class StudentRequests
 {
     public const KIND = 'students';
 
-    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status', 'enrollment_restore', 'duplicate_link', 'certificate_upload'];
+    public const LINE_TYPES = ['enrollment_revoke', 'enrollment_add', 'student_status', 'enrollment_restore', 'duplicate_link', 'certificate_upload', 'certificate_fields', 'profile_correction'];
 
     /** The console's removal reason categories (LEXaiNOVA SOP v1.0, user 2026-12-17). */
     public const CATEGORIES = ['group_leader_request', 'dropout_no_show', 'suspended_disciplinary', 'course_not_required', 'other'];
@@ -172,7 +172,7 @@ class StudentRequests
      *
      * @return array{0: int, 1: array}
      */
-    public function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit, string $kind = self::KIND, array $sensitive = []): array
+    public function send(ConsoleAccess $access, Person $person, array $body, array $lines, string $audit, string $kind = self::KIND, array $sensitive = [], string $prefix = 'enr_'): array
     {
         if ($lines === []) {
             return [422, ['error' => 'nothing_to_do', 'message' => 'No enrollment to revoke and no login of this student at a school in this console\'s scope.']];
@@ -188,9 +188,9 @@ class StudentRequests
                 ? [202, self::data($existing)]
                 : [409, ['error' => 'idempotency_conflict', 'message' => 'This request_id was used before with different content.']];
         }
-        $request = DB::transaction(function () use ($access, $person, $body, $lines, $key, $hash, $by, $reason, $audit, $kind, $sensitive) {
+        $request = DB::transaction(function () use ($access, $person, $body, $lines, $key, $hash, $by, $reason, $audit, $kind, $sensitive, $prefix) {
             $request = EnrollmentRequest::create([
-                'receipt' => 'enr_'.Str::lower((string) Str::ulid()), 'console_id' => $access->console->id, 'kind' => $kind,
+                'receipt' => $prefix.Str::lower((string) Str::ulid()), 'console_id' => $access->console->id, 'kind' => $kind,
                 // A Command Center certificate's two PDFs (2026-12-23): encrypted, deleted once the Sun has them.
                 'sensitive' => $sensitive === [] ? null : Crypt::encryptString(json_encode($sensitive)),
                 'requested_by' => $by, 'idempotency_key' => $key, 'body_hash' => $hash, 'order_id' => (string) $body['request_id'],
@@ -236,6 +236,8 @@ class StudentRequests
                 'issuance_serial' => $l['issuance_serial'] ?? null, 'supersedes' => $l['supersedes'] ?? null,
                 'filename' => $l['filename'] ?? null, 'sha256' => $l['sha256'] ?? null, 'redacted_sha256' => $l['redacted_sha256'] ?? null,
                 'active' => $l['active'] ?? null, 'unlink' => $l['unlink'] ?? null,
+                // Certificate fields and profile corrections (2026-12-26): what was asked, never a value.
+                'requested_fields' => $l['requested_fields'] ?? null, 'note' => $l['note'] ?? null,
             ], fn ($v) => $v !== null) + ['result' => array_diff_key($results->get($l['index']) ?? ['status' => 'accepted'], ['index' => 1])])->values()->all(),
         ];
     }

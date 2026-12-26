@@ -12,11 +12,11 @@ class InboxItem extends Model
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['sensitive'];
+    protected $hidden = ['sensitive', 'released'];
 
     protected function casts(): array
     {
-        return ['payload' => 'array', 'result' => 'array', 'fetched_at' => 'datetime', 'done_at' => 'datetime'];
+        return ['payload' => 'array', 'result' => 'array', 'fetched_at' => 'datetime', 'done_at' => 'datetime', 'released_at' => 'datetime'];
     }
 
     public function request()
@@ -27,6 +27,12 @@ class InboxItem extends Model
     public function school()
     {
         return $this->belongsTo(School::class);
+    }
+
+    /** Certificate fields NexusLMS released (2026-12-26), by line index, until they reach the console's DMZ or expire. */
+    public function releasedValues(): array
+    {
+        return $this->released ? (array) json_decode(Crypt::decryptString($this->released), true) : [];
     }
 
     /** @return array<int|string, array<string, mixed>> */

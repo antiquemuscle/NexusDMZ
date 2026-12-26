@@ -163,6 +163,9 @@ class ReadController extends ConsoleController
                     'school' => $l->school->uid, 'school_name' => $l->school->name, 'lms_user_id' => (int) $l->lms_user_id,
                     'active' => (bool) $l->active, 'status_at' => self::time($l->status_at),
                     'status_source' => $l->status_source, 'status_reason' => $l->status_reason, 'status_category' => $l->status_category,
+                    // The profile check (2026-12-26): needs_correction holds certificate fields; flags only, never values.
+                    'profile_qc_status' => $l->profile_qc_status, 'profile_qc_flags' => $l->profile_qc_flags ?? [],
+                    'profile_qc_warnings' => $l->profile_qc_warnings ?? [], 'profile_qc_at' => self::time($l->profile_qc_at),
                 ])->values()->all(),
                 'groups' => $groups->map(fn ($g) => [
                     'school' => $g->school_uid, 'lms_group_id' => (int) $g->lms_group_id, 'name' => $g->name, 'company_id' => $g->company_id,
@@ -262,8 +265,12 @@ class ReadController extends ConsoleController
 
     public static function enrollmentQuery(ConsoleAccess $access): Builder
     {
+        // The student's profile check at the enrollment's school (2026-12-26).
+        $qc = fn (string $column) => DB::table('school_students')->whereColumn('school_students.person_id', 'enrollments.person_id')
+            ->whereColumn('school_students.school_id', 'enrollments.school_id')->orderByDesc('school_students.id')->limit(1)->select($column);
         $q = DB::table('enrollments')->join('schools', 'schools.id', '=', 'enrollments.school_id')->join('people', 'people.id', '=', 'enrollments.person_id')
-            ->select('enrollments.*', 'schools.uid as school_uid', 'schools.name as school_name', 'people.dmz_id');
+            ->select('enrollments.*', 'schools.uid as school_uid', 'schools.name as school_name', 'people.dmz_id')
+            ->selectSub($qc('profile_qc_status'), 'profile_qc_status')->selectSub($qc('profile_qc_flags'), 'profile_qc_flags');
 
         return $access->records($q, 'enrollments.school_id', 'enrollments.company_id', 'enrollments.person_id', 'enrollments.shared', 'enrollments.company_code');
     }
@@ -323,6 +330,9 @@ class ReadController extends ConsoleController
             'expires_at' => self::time($e->expires_at),
             'status_at' => self::time($e->status_at),
             'certificates' => $certificates[$e->school_id.':'.$e->lms_enrollment_id] ?? [],
+            // The student's profile check (2026-12-26): needs_correction holds certificate fields.
+            'profile_qc_status' => $e->profile_qc_status ?? null,
+            'profile_qc_flags' => isset($e->profile_qc_flags) ? (json_decode($e->profile_qc_flags, true) ?? []) : [],
         ];
     }
 

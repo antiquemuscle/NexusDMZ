@@ -167,7 +167,15 @@ its cycle (`dmz:cycle`); the Sun never calls in.
 - `PUT /v1/students/profile` with `{"lms_user_id": 501, "dmz_student_id":
   "dmz_…", "values": {"ssn": {"value": "…", "sensitive": true}}}`: the
   student's whole profile; sensitive values are kept encrypted; an empty
-  value removes it.
+  value removes it. Since 2026-12-26 it also carries `qc`, the profile
+  check: `{"status": "clean"|"needs_correction", "flags": [...],
+  "warnings": [...]}`, flags only, or `null` when the school has none of its
+  fields. The Sun keeps it on the login and passes it to satellites with the
+  student.
+- Inbox lines `certificate_fields` and `profile_correction` (2026-12-26) are
+  answered `ready` (with `fields`, which the Sun strips from the result and
+  keeps encrypted for at most five minutes), `blocked_profile_qc`,
+  `correction_requested` or `refused`. See the console doc.
 
 The path is signed without the query string.
 

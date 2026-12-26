@@ -207,6 +207,11 @@ class SunPush
                 // Round 11: switched off or on at that school, as NexusLMS last reported.
                 'active' => (bool) $l->active,
                 'status_at' => $l->status_at?->toIso8601ZuluString(),
+                // The profile check from NexusLMS (2026-12-26): flags only.
+                'profile_qc_status' => $l->profile_qc_status,
+                'profile_qc_flags' => $l->profile_qc_flags,
+                'profile_qc_warnings' => $l->profile_qc_warnings,
+                'profile_qc_at' => $l->profile_qc_at?->toIso8601ZuluString(),
             ])->all(),
         ];
     }

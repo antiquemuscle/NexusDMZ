@@ -13,7 +13,8 @@ class SchoolStudent extends Model
 
     protected function casts(): array
     {
-        return ['possible_duplicate_at' => 'datetime', 'active' => 'boolean', 'status_at' => 'datetime'];
+        return ['possible_duplicate_at' => 'datetime', 'active' => 'boolean', 'status_at' => 'datetime',
+            'profile_qc_flags' => 'array', 'profile_qc_warnings' => 'array', 'profile_qc_at' => 'datetime'];
     }
 
     public function school(): BelongsTo

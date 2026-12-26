@@ -185,6 +185,14 @@ class SatelliteIntake
             if (array_key_exists('active', $login) && $statusAt && (! $row->status_at || $statusAt->gt($row->status_at))) {
                 $row->update(['active' => (bool) $login['active'], 'status_at' => $statusAt]);
             }
+            // The profile check (2026-12-26), as the Sun holds it.
+            if (array_key_exists('profile_qc_status', $login)) {
+                $row->update([
+                    'profile_qc_status' => $login['profile_qc_status'], 'profile_qc_flags' => $login['profile_qc_flags'] ?? null,
+                    'profile_qc_warnings' => $login['profile_qc_warnings'] ?? null,
+                    'profile_qc_at' => isset($login['profile_qc_at']) ? Carbon::parse($login['profile_qc_at']) : null,
+                ]);
+            }
             $newLogin = $newLogin || $row->wasRecentlyCreated;
         }
         if ($firstSchool && ($newLogin || Feed::studentData($person) !== $before)) {

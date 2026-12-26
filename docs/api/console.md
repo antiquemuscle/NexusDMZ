@@ -924,6 +924,8 @@ may, with `"students": true` in their access rule (or a level holding
 | `POST /v1/console/students/{dmz_student_id}/activate?as=` | Switch the student on again. |
 | `POST /v1/console/students/{dmz_student_id}/enroll?as=` | A change order (CCO) adds courses under the student's EAN (below). |
 | `GET /v1/console/student-requests/{receipt}` | One of your console's requests, with each line's answer. |
+| `POST /v1/console/students/{dmz_student_id}/request-profile-correction?as=` | Ask the student to correct their legal details (2026-12-26, below). |
+| `POST /v1/console/enrollments/{lms_enrollment_id}/certificate-fields?as=` | A certificate's statutory fields, read once at `GET /v1/console/certificate-fields/{receipt}` (2026-12-26, below). |
 
 ```json
 POST /v1/console/students/dmz_01kx…/revoke?as=manager@lexainova.example
@@ -1260,3 +1262,146 @@ POST /v1/console/enrollments/{lms_enrollment_id}/certificates?as={ops_user_email
 - **NexusLMS tells the student.** The student gets a dashboard note and an
   email with a sign-in link, never the PDF, and every download is audited.
   The Command Center should not email the certificate to the student itself.
+
+## Certificate fields for the Command Center (2026-12-26)
+
+The Command Center draws the official Texas DPS forms itself. To print the
+statutory values it asks NexusLMS for them, one certificate at a time. It
+gets only what that certificate needs, never the full SSN, and the DMZ keeps
+none of it for more than five minutes.
+
+```
+POST /v1/console/enrollments/{lms_enrollment_id}/certificate-fields?as={ops_user_email}
+```
+
+```json
+{ "format_version": "1",
+  "school": "01m9b3wtp7zw793vtrxhef50a5",
+  "issuance_serial": "CERT-20261225-F31084201-A9C2E1",
+  "course_sku": "AEA-L2",
+  "requested_fields": ["legal_name", "ssn_last4", "dl_number", "dl_state"] }
+```
+
+- **Who may send it:** a console with `students` switched on, and an `as`
+  user whose rule allows students, as for certificate uploads.
+- **Only a completed enrollment.** Any other status is answered at once with
+  `409 not_completed` and nothing travels. `school` picks between two schools
+  that share an enrollment number, as for uploads.
+- **`requested_fields`** come from `legal_name` (the four name parts),
+  `legal_first_name`, `legal_middle_name`, `legal_last_name`, `legal_suffix`,
+  `ssn_last4`, `ssn_last6`, `dl_number`, `dl_state` and `dob`. Leave the list
+  out to get everything the certificate's family allows.
+- **The families**, decided in NexusLMS (its
+  `resources/certificate-field-sets.json`):
+
+  | Family | SKUs | Fields |
+  |---|---|---|
+  | Level II / OC / Level III / Firearms | `AEA-L2`, `AEA-OC`, `AEA-L3-ONLY`, `AEA-L3-REN-RANGE`, `AEA-L4-REN-RANGE`, `AEA-SHOTGUN` | name parts, `ssn_last4`, `dl_number`, `dl_state` |
+  | TX DPS Continuing Education (CE / PI) | `AEA-CE-CR`, `AEA-CE-IND`, `AEA-CE-PI-U15`, `AEA-CE-PI-O15` | name parts, `ssn_last6` |
+  | TX DPS Level IV / LTC | `AEA-L4`, `AEA-LTC` | name parts, `ssn_last4`, `dl_number`, `dl_state`, `dob` |
+
+  A course belongs to a SKU when its code is the SKU, or the SKU followed by a
+  dash and more: `AEA-L2-EN` and `AEA-L2-ES` are `AEA-L2`. The longest
+  matching SKU wins, so `AEA-L4-REN-RANGE-ES` is `AEA-L4-REN-RANGE`, not
+  `AEA-L4`. `course_sku`, when sent, must be that SKU.
+- **The answer is `202`** with a `cf_…` receipt. Every request is a new
+  fetch with its own receipt; nothing is answered from an earlier one.
+- **Reading the answer:**
+
+  ```
+  GET /v1/console/certificate-fields/{receipt}?as={ops_user_email}
+  ```
+
+  `GET /v1/console/student-requests/{receipt}` gives the same answer for a
+  `cf_` receipt. It is sent with `Cache-Control: no-store`. `data.status`
+  (also `data.result.status`) is one of:
+
+  - `pending`: NexusLMS hasn't answered yet. It collects on its cycle,
+    usually within a minute or two, so poll every 15 to 30 seconds.
+  - `ready`, with `result.fields`. Empty parts, such as the suffix, are `""`.
+    **The values are deleted as they are read**, so this answer comes only
+    once:
+
+    ```json
+    { "status": "ready",
+      "result": { "status": "ready", "profile_qc_ok": true, "profile_qc_flags": [], "profile_qc_warnings": [],
+        "fields_released": ["legal_first_name", "legal_middle_name", "legal_last_name", "legal_suffix", "ssn_last4", "dl_number", "dl_state"],
+        "fields": { "legal_first_name": "Melanie", "legal_middle_name": "Elizabeth", "legal_last_name": "Giron",
+          "legal_suffix": "", "ssn_last4": "1234", "dl_number": "12345678", "dl_state": "TX" } } }
+    ```
+
+  - `blocked_profile_qc`, with `profile_qc_ok: false` and the
+    `profile_qc_flags`. The student's profile failed its check, so hold the
+    certificate. The student has been shown what to fix; to email them as
+    well, send a profile correction (below).
+  - `refused`, with `code` and `message`. The codes are `not_completed`,
+    `unknown_course_sku` (no family for this course), `sku_mismatch` and
+    `fields_not_allowed` (a field beyond the family).
+  - `picked_up`: already read. The values are gone, so ask again.
+  - `expired`: not read within five minutes of arriving, so deleted. Ask
+    again.
+- **Nothing is kept.** The values travel from NexusLMS over the signed
+  connection and are kept encrypted, never in the request's results. They are
+  deleted the first time they are read, or five minutes after they arrive.
+  NexusLMS audits each release: who asked, the console, the enrollment, the
+  serial and the field names, never the values. The DMZ audits each pickup
+  the same way.
+
+## The student's profile check (2026-12-26)
+
+NexusLMS checks the student's legal details as soon as they are entered, so
+mistakes are fixed while the student is still taking the course. A field
+that fails is refused at entry. Details entered before the check existed are
+flagged. The DMZ holds flags only, never the values:
+
+- `students/{id}`: each of `logins[]` has `profile_qc_status`,
+  `profile_qc_flags`, `profile_qc_warnings` and `profile_qc_at`.
+- `enrollments[]` (both in a student and in `GET /v1/console/enrollments`)
+  has `profile_qc_status` and `profile_qc_flags` for the student at that
+  enrollment's school.
+
+`profile_qc_status` is `clean` or `needs_correction`. It is `null` when the
+school has none of these fields, or the student hasn't been checked yet.
+`needs_correction` holds certificate fields (`blocked_profile_qc`).
+
+| Flag | Meaning |
+|---|---|
+| `digits_in_first_name`, `digits_in_middle_name`, `digits_in_last_name` | numbers in a certificate name, usually an ID number typed in the wrong field |
+| `placeholder_middle_name` | "NMN", "N/A", "None" and the like in the middle name |
+| `missing_first_name`, `missing_last_name` | a required certificate name is empty |
+| `missing_dob`, `invalid_dob` | date of birth empty, or not believable (under 18, before 1900, in the future) |
+| `missing_ssn` | SSN empty |
+| `missing_dl_number`, `invalid_dl_number` | driver license number empty, or not one number (letters, digits and dashes, 4 to 20, no spaces) |
+| `dl_matches_pocket_card` | the driver license number is the TX DPS pocket card number |
+| `missing_dl_state` | driver license issuing state empty |
+| `correction_requested` | the school asked for a correction and the student hasn't confirmed their details again |
+
+**Warnings** (`profile_qc_warnings`) are shown to the student and don't hold
+anything. Today there is one, `first_equals_last`: the certificate first and
+last names are the same. Ask for a correction if it's wrong.
+
+### Asking the student to correct their profile
+
+```
+POST /v1/console/students/{dmz_student_id}/request-profile-correction?as={ops_user_email}
+```
+
+```json
+{ "format_version": "1", "note": "Check the spelling of your first name.", "request_id": null }
+```
+
+- **Who may send it:** the same as above.
+- **What it does:** one line goes to each of the student's logins at the
+  schools in your scope. NexusLMS then:
+  - clears the student's confirmations, so they can change their details;
+  - shows on their dashboard what to fix;
+  - emails them what to check, never a value;
+  - holds certificate fields until they have corrected their details and
+    confirmed them again.
+- **`note`** is optional, at most 500 characters, and is shown to the student
+  and put in the email. Use it for what the check can't see, such as a
+  misspelt name. **Never put an SSN, license number or date of birth in it.**
+- **The answer is `202`** with a receipt. Read it with
+  `GET /v1/console/student-requests/{receipt}`. Each line's `result.status`
+  is `correction_requested`, with `emailed` (false when the student has no
+  enrollment or no address), or `refused`.

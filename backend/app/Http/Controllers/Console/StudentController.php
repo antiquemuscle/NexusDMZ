@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Console;
 use App\Models\EnrollmentRequest;
 use App\Models\Person;
 use App\Services\ConsoleAccess;
+use App\Services\ConsoleCertificateFields;
 use App\Services\ConsoleCertificates;
 use App\Services\DuplicateResolutions;
 use App\Services\StudentRequests;
@@ -151,6 +152,9 @@ class StudentController extends ConsoleController
         if (! $access instanceof ConsoleAccess) {
             return $access;
         }
+        if (str_starts_with($receipt, 'cf_')) {
+            return $this->certificateFieldsPickup($request, $receipt, app(ConsoleCertificateFields::class));
+        }
         $r = EnrollmentRequest::where('console_id', $access->console->id)->whereIn('kind', [StudentRequests::KIND, ConsoleCertificates::KIND])->where('receipt', $receipt)->first();
 
         return $r ? $this->ok(['data' => StudentRequests::data($r)]) : $this->error('not_found', 404);
@@ -255,5 +259,74 @@ class StudentController extends ConsoleController
         }
 
         return $this->answer($certificates->upload($access, $lmsEnrollmentId, $v->validated()));
+    }
+
+    /**
+     * POST /v1/console/enrollments/{lms_enrollment_id}/certificate-fields
+     * (Henry's request, user 2026-12-26): the statutory fields of a completed
+     * enrollment's certificate. 202 with a cf_ receipt; read once at
+     * GET /v1/console/certificate-fields/{receipt}.
+     */
+    public function certificateFields(Request $request, int $lmsEnrollmentId, ConsoleCertificateFields $fields)
+    {
+        $access = $this->writer($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $v = Validator::make($request->all(), [
+            'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
+            'issuance_serial' => ['required', 'string', 'min:6', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/'],
+            'school' => ['nullable', 'string', 'size:26'],
+            'course_sku' => ['nullable', 'string', 'max:120'],
+            'requested_fields' => ['sometimes', 'array', 'max:10'],
+            'requested_fields.*' => ['string', 'in:'.implode(',', ConsoleCertificateFields::FIELDS)],
+        ]);
+        if ($v->fails()) {
+            return $this->error('invalid', 422, ['errors' => $v->errors()->toArray()]);
+        }
+
+        return $this->answer($fields->request($access, $lmsEnrollmentId, $v->validated()));
+    }
+
+    /** GET /v1/console/certificate-fields/{receipt}: the fields once, then gone. */
+    public function certificateFieldsPickup(Request $request, string $receipt, ConsoleCertificateFields $fields)
+    {
+        $access = $this->writer($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        [$status, $body] = $fields->pickup($access, $receipt);
+        $response = $status >= 400 ? $this->error($body['error'], $status) : $this->ok(['data' => $body]);
+
+        return $response->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * POST /v1/console/students/{dmz_student_id}/request-profile-correction:
+     * NexusLMS emails the student (no values), shows them what to fix,
+     * unlocks their details and holds certificate fields until they confirm again.
+     */
+    public function profileCorrection(Request $request, string $dmzId, ConsoleCertificateFields $fields)
+    {
+        $access = $this->writer($request);
+        if (! $access instanceof ConsoleAccess) {
+            return $access;
+        }
+        $v = Validator::make($request->all(), [
+            'format_version' => ['required', 'in:'.self::FORMAT_VERSION],
+            'request_id' => ['nullable', 'string', 'max:100'],
+            'note' => ['nullable', 'string', 'max:500'],
+            'reason' => ['nullable', 'string', 'max:2000'],
+            'reason_category' => ['nullable', 'in:'.implode(',', StudentRequests::CATEGORIES)],
+        ]);
+        if ($v->fails()) {
+            return $this->error('invalid', 422, ['errors' => $v->errors()->toArray()]);
+        }
+        $person = $this->person($access, $dmzId);
+        if (! $person) {
+            return $this->error('not_found', 404);
+        }
+
+        return $this->answer($fields->correction($access, $person, array_filter($v->validated(), fn ($x) => $x !== null)));
     }
 }
