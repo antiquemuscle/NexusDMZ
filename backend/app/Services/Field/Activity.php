@@ -22,7 +22,7 @@ final class Activity
     public const MAX_DETAIL_KEYS = 20;
 
     /** Detail keys refused anywhere in their name. */
-    public const FORBIDDEN = ['ssn', 'social_security', 'dob', 'birth', 'license_no', 'licence_no', 'dl_number', 'id_number', 'passport',
+    public const FORBIDDEN = ['ssn', 'social_security', 'dob', 'birth', 'license_no', 'licence_no', 'ltc_licence_no', 'dl_number', 'id_number', 'passport',
         'medical', 'diagnos', 'ada', 'accommodation', 'disab', 'health', 'lat', 'lng', 'lon', 'gps', 'geo', 'location_coords', 'address',
         'biometric', 'face', 'fingerprint', 'signature_image', 'password', 'secret', 'token', 'pin', 'otp', 'totp', 'phone', 'email'];
 

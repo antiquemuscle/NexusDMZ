@@ -124,6 +124,7 @@ final class EventTypes
                 'instructor' => ['nullable', 'array'],
                 'instructor.name' => ['nullable', 'string', 'max:255'],
                 'instructor.licence' => ['nullable', 'string', 'max:40'],
+                'instructor.ltc_licence' => ['nullable', 'string', 'max:40'],
                 'ean' => ['nullable', 'string', 'max:64'],
                 'official_sha256' => ['nullable', 'string', 'size:64'],
                 'redacted' => ['nullable', 'array'],

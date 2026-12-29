@@ -6,6 +6,7 @@ use App\Models\AuditEntry;
 use App\Models\FieldClientKey;
 use App\Models\FieldSession;
 use App\Models\Instructor;
+use App\Models\ProvisioningKey;
 use App\Services\Field\InstructorSignIn;
 use App\Services\Field\SignInRefused;
 use Illuminate\Http\Request;
@@ -40,6 +41,45 @@ class SessionController
             'idle_minutes' => FieldSession::IDLE_MINUTES] + $this->who($instructor, $key), 201);
     }
 
+    /**
+     * User 2026-12-29: the Kiosk dashboard in the governance suite is the only
+     * place instructors sign in. Having signed them in, the suite asks for
+     * their field session here with its client key and, in
+     * X-Provisioning-Key, its provisioning key. The instructor is named by
+     * the suite's id (the ref it provisioned them with); they need no
+     * password or authenticator on the DMZ.
+     */
+    public function delegated(Request $request)
+    {
+        $data = $request->validate(['instructor_ref' => ['required', 'string', 'max:80']]);
+        /** @var FieldClientKey $key */
+        $key = $request->attributes->get('field_client_key');
+        $pv = ProvisioningKey::findLive((string) $request->header('X-Provisioning-Key'));
+        if (! $pv) {
+            return response()->json(['format_version' => '1', 'error' => 'unauthenticated'], 401);
+        }
+        $pv->forceFill(['last_used_at' => now()])->saveQuietly();
+        $instructor = Instructor::where('external_ref', $data['instructor_ref'])->first();
+        if (! $instructor || ! $instructor->isActive()) {
+            AuditEntry::record('instructor_sign_in_refused', $instructor ? "instructor {$instructor->uid}" : 'unknown instructor',
+                ['reason' => $instructor ? 'suspended' : 'unknown_ref', 'client_key' => $key->prefix, 'provisioning_key' => $pv->prefix], 'kiosk dashboard');
+
+            return response()->json(['format_version' => '1', 'error' => $instructor ? 'suspended' : 'unknown_instructor'], $instructor ? 403 : 404);
+        }
+        if ($instructor->isExternal() && in_array($key->kind, FieldClientKey::INTERNAL_ONLY, true)) {
+            AuditEntry::record('instructor_sign_in_refused', "instructor {$instructor->uid}", ['reason' => 'client_not_allowed', 'client' => $key->kind], 'kiosk dashboard');
+
+            return response()->json(['format_version' => '1', 'error' => 'client_not_allowed'], 403);
+        }
+        [$session, $token] = FieldSession::start($instructor, $key, $request->ip());
+        $instructor->forceFill(['last_signed_in_at' => now()])->saveQuietly();
+        AuditEntry::record('instructor_signed_in', "instructor {$instructor->uid}", ['client' => $key->kind, 'client_key' => $key->prefix, 'session' => $session->prefix,
+            'via' => 'kiosk dashboard', 'provisioning_key' => $pv->prefix], 'kiosk dashboard');
+
+        return response()->json(['format_version' => '1', 'session_token' => $token, 'expires_at' => $session->expires_at->toIso8601ZuluString(),
+            'idle_minutes' => FieldSession::IDLE_MINUTES] + $this->who($instructor, $key), 201);
+    }
+
     public function destroy(Request $request)
     {
         /** @var FieldSession $session */
@@ -62,7 +102,7 @@ class SessionController
     private function who(Instructor $i, FieldClientKey $key): array
     {
         return [
-            'instructor' => ['id' => $i->uid, 'name' => $i->name, 'licence_no' => $i->licence_no, 'type' => $i->type],
+            'instructor' => ['id' => $i->uid, 'name' => $i->name, 'licence_no' => $i->licence_no, 'ltc_licence_no' => $i->ltc_licence_no, 'type' => $i->type],
             'client' => ['kind' => $key->kind, 'offline_packages' => $key->offlinePackages() && ! $i->isExternal()],
         ];
     }

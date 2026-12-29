@@ -68,7 +68,7 @@ class InstructorDmzUpwardTest extends IntakeTestCase
     private function fieldResult(): string
     {
         config(['dmz.kind' => 'instructor']);
-        $i = Instructor::create(['name' => 'Sam Instructor', 'email' => 'sam@example.com', 'type' => 'internal', 'licence_no' => 'F123']);
+        $i = Instructor::create(['name' => 'Sam Instructor', 'email' => 'sam@example.com', 'type' => 'internal', 'licence_no' => 'F123', 'ltc_licence_no' => 'L456']);
         $i->forceFill(['password' => 'correct horse battery', 'totp_secret' => $this->totp, 'totp_confirmed_at' => now()])->save();
         $key = FieldClientKey::issue('aea_kiosk', 't')[1];
         $token = $this->withToken($key)->postJson('/v1/field/session', ['email' => 'sam@example.com', 'password' => 'correct horse battery', 'totp' => Totp::code($this->totp, Totp::step())])->json('session_token');
@@ -109,6 +109,7 @@ class InstructorDmzUpwardTest extends IntakeTestCase
         $this->assertSame(501, $item['lms_enrollment_id']);
         $this->assertSame('pass', $item['payload']['grade']);
         $this->assertSame('Sam Instructor', $item['payload']['instructor']['name']);
+        $this->assertSame(['F123', 'L456'], [$item['payload']['instructor']['licence'], $item['payload']['instructor']['ltc_licence']], 'both licences reach the Sun (user 2026-12-29)');
         $this->assertSame('pdfbytes', $this->signed('GET', $item['payload']['files'][0]['download'])->assertOk()->getContent());
         [, $otherKey, $otherSecret] = $this->connectSchool('01abcdefghjkmnpqrstvwxyz02', 'Other School');
         $this->signed('GET', '/v1/practical/inbox', [], $otherKey, $otherSecret)->assertJsonCount(0, 'items');

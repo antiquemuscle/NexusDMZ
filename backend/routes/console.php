@@ -19,6 +19,7 @@ use App\Models\Level;
 use App\Models\Person;
 use App\Models\Platform;
 use App\Models\PlatformKey;
+use App\Models\ProvisioningKey;
 use App\Models\Satellite;
 use App\Models\School;
 use App\Models\SchoolKey;
@@ -568,7 +569,7 @@ Artisan::command('dmz:console:invites {console : name or id} {--off}', function 
  * The instructor DMZ (intent/36, stage 1): field instructors and client keys.
  * Its admin pages do the same (Instructors, Clients).
  */
-Artisan::command('dmz:instructor:add {email} {name} {--licence= : TX DPS instructor licence number} {--external : a subcontractor (default: AeA internal)}', function (string $email, string $name) {
+Artisan::command('dmz:instructor:add {email} {name} {--licence= : PSB instructor licence number} {--ltc= : LTC instructor licence number} {--external : a subcontractor (default: AeA internal)}', function (string $email, string $name) {
     if (! DmzKind::isInstructor()) {
         $this->error('This is not the instructor DMZ (DMZ_KIND=instructor).');
 
@@ -580,7 +581,7 @@ Artisan::command('dmz:instructor:add {email} {name} {--licence= : TX DPS instruc
 
         return 1;
     }
-    $i = Instructor::create(['email' => $email, 'name' => $name, 'licence_no' => $this->option('licence'), 'type' => $this->option('external') ? 'external' : 'internal']);
+    $i = Instructor::create(['email' => $email, 'name' => $name, 'licence_no' => $this->option('licence'), 'ltc_licence_no' => $this->option('ltc'), 'type' => $this->option('external') ? 'external' : 'internal']);
     $link = $i->issueSetupLink();
     AuditEntry::record('instructor_added', "instructor {$i->uid}", ['type' => $i->type, 'licence_no' => $i->licence_no]);
     $this->line("{$i->uid} added. One-use setup link (7 days), pass it on privately:");
@@ -627,8 +628,8 @@ Artisan::command('dmz:instructor:unlock {email}', function (string $email) {
 })->purpose('Instructor DMZ: unlock an instructor after too many wrong sign-ins');
 
 Artisan::command('dmz:instructor:list', function () {
-    $this->table(['ID', 'Name', 'Email', 'Licence', 'Type', 'Status', 'Set up', 'Last sign-in'], Instructor::orderBy('name')->get()->map(fn ($i) => [
-        $i->uid, $i->name, $i->email, $i->licence_no, $i->type, $i->status.($i->isLocked() ? ' (locked)' : ''), $i->hasAuthenticator() ? 'yes' : 'no', $i->last_signed_in_at?->toDateTimeString() ?? 'never',
+    $this->table(['ID', 'Name', 'Email', 'PSB', 'LTC', 'Type', 'Status', 'Set up', 'Last sign-in'], Instructor::orderBy('name')->get()->map(fn ($i) => [
+        $i->uid, $i->name, $i->email, $i->licence_no, $i->ltc_licence_no, $i->type, $i->status.($i->isLocked() ? ' (locked)' : ''), $i->hasAuthenticator() ? 'yes' : 'no', $i->last_signed_in_at?->toDateTimeString() ?? 'never',
     ]));
 })->purpose('Instructor DMZ: list field instructors');
 
@@ -655,6 +656,41 @@ Artisan::command('dmz:field:revoke {prefix}', function (string $prefix) {
     AuditEntry::record('field_client_key_revoked', "client key {$key->prefix}", ['kind' => $key->kind]);
     $this->info("{$prefix} revoked.");
 })->purpose('Instructor DMZ: revoke a field app client key');
+
+Artisan::command('dmz:instructor:ltc {email} {licence? : LTC instructor licence; leave out to clear}', function (string $email, ?string $licence = null) {
+    $i = Instructor::where('email', strtolower(trim($email)))->first();
+    if (! $i) {
+        $this->error('No instructor has that email.');
+
+        return 1;
+    }
+    $i->forceFill(['ltc_licence_no' => $licence !== null && trim($licence) !== '' ? trim($licence) : null])->save();
+    AuditEntry::record('instructor_updated', "instructor {$i->uid}", ['fields' => ['ltc_licence_no'], 'ltc_licence_no' => $i->ltc_licence_no]);
+    $this->info("{$i->name}: LTC licence ".($i->ltc_licence_no ?? 'cleared').'.');
+})->purpose('Instructor DMZ: set or clear an instructor\'s LTC instructor licence');
+
+Artisan::command('dmz:provision:key {--label=}', function () {
+    if (! DmzKind::isInstructor()) {
+        $this->error('This is not the instructor DMZ (DMZ_KIND=instructor).');
+
+        return 1;
+    }
+    [$key, $token] = ProvisioningKey::issue($this->option('label'));
+    AuditEntry::record('provisioning_key_issued', "provisioning key {$key->prefix}", ['label' => $key->label]);
+    $this->line($token);
+})->purpose('Instructor DMZ: issue the governance suite\'s provisioning key (printed once)');
+
+Artisan::command('dmz:provision:revoke {prefix}', function (string $prefix) {
+    $key = ProvisioningKey::where('prefix', $prefix)->first();
+    if (! $key) {
+        $this->error('No provisioning key has that prefix.');
+
+        return 1;
+    }
+    $key->forceFill(['revoked_at' => now()])->save();
+    AuditEntry::record('provisioning_key_revoked', "provisioning key {$key->prefix}");
+    $this->info("{$prefix} revoked.");
+})->purpose('Instructor DMZ: revoke a provisioning key');
 
 Artisan::command('dmz:field:keys', function () {
     $this->table(['Prefix', 'Kind', 'Label', 'Last used', 'Revoked'], FieldClientKey::latest()->get()->map(fn ($k) => [$k->prefix, $k->kind, $k->label, $k->last_used_at?->toDateTimeString() ?? 'never', $k->revoked_at?->toDateTimeString() ?? '']));

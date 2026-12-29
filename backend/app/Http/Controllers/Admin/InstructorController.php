@@ -19,7 +19,7 @@ class InstructorController
     {
         $q = trim((string) $request->query('q', ''));
         $instructors = Instructor::query()
-            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('name', 'ilike', "%{$q}%")->orWhere('email', 'ilike', "%{$q}%")->orWhere('licence_no', 'ilike', "%{$q}%")))
+            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('name', 'ilike', "%{$q}%")->orWhere('email', 'ilike', "%{$q}%")->orWhere('licence_no', 'ilike', "%{$q}%")->orWhere('ltc_licence_no', 'ilike', "%{$q}%")))
             ->with('locations')->orderBy('name')->paginate(50)->withQueryString();
 
         return view('admin.instructors', ['instructors' => $instructors, 'q' => $q,
@@ -33,12 +33,13 @@ class InstructorController
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:255', Rule::unique('instructors', 'email')],
             'licence_no' => ['nullable', 'string', 'max:40'],
+            'ltc_licence_no' => ['nullable', 'string', 'max:40'],
             'type' => ['required', Rule::in(Instructor::TYPES)],
         ]);
         $data['email'] = strtolower(trim($data['email']));
         $i = Instructor::create($data);
         $link = $i->issueSetupLink();
-        AuditEntry::record('instructor_added', "instructor {$i->uid}", ['type' => $i->type, 'licence_no' => $i->licence_no]);
+        AuditEntry::record('instructor_added', "instructor {$i->uid}", ['type' => $i->type, 'licence_no' => $i->licence_no, 'ltc_licence_no' => $i->ltc_licence_no]);
 
         return redirect()->route('admin.instructors')->with('setup_link', ['name' => $i->name, 'link' => $link]);
     }

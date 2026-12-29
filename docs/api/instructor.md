@@ -59,8 +59,10 @@ instructor DMZ's **Clients** page.
 
 - **Every instructor has their own account** (no shared accounts, Hal Q2),
   created by EXEC-OPS on the instructor DMZ with: name, email, TX DPS
-  licence number, **internal or external** (Hal Q1), and status. The
-  licence number is stamped on every result they upload.
+  licence numbers (PSB, and LTC since 2026-12-29), **internal or external**
+  (Hal Q1), and status. Both licence numbers are stamped on every result
+  they upload. Accounts normally come from the governance suite's Kiosk
+  dashboard through the provisioning API (docs/api/provisioning.md).
 - **Sign-in is email, password and an authenticator app code (TOTP).**
   An instructor sets up the authenticator on their first sign-in to the
   instructor DMZ's web pages.
@@ -108,7 +110,7 @@ Answer:
   "expires_at": "2026-12-12T23:00:00Z",
   "idle_minutes": 15,
   "instructor": { "id": "ins_01…", "name": "Sam Instructor",
-                  "licence_no": "F0000000", "type": "internal" },
+                  "licence_no": "F0000000", "ltc_licence_no": "0000000", "type": "internal" },
   "client": { "kind": "aea_kiosk", "offline_packages": true }
 }
 ```

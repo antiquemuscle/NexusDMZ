@@ -64,7 +64,7 @@ class Results
             $result = FieldResult::create([
                 'uid' => $r['result_id'], 'field_claim_id' => $claim->id, 'practical_enrollment_id' => $claim->practical_enrollment_id,
                 'lesson_id' => $claim->lesson_id, 'version' => $claim->version, 'attempt' => $claim->attempt,
-                'instructor_id' => $i->id, 'instructor_name' => $i->name, 'instructor_licence' => $i->licence_no,
+                'instructor_id' => $i->id, 'instructor_name' => $i->name, 'instructor_licence' => $i->licence_no, 'instructor_ltc_licence' => $i->ltc_licence_no,
                 'kind' => $r['kind'], 'corrects' => $r['corrects'] ?? null, 'reason' => $r['reason'] ?? null,
                 'assessed_at' => $r['assessed_at'], 'values' => (object) ($r['values'] ?? []), 'grade' => $r['grade'],
                 'safety_dismissal' => (bool) ($r['safety_dismissal'] ?? false), 'items_missing' => $missing, 'mismatches' => $mismatches, 'body_hash' => $hash,

@@ -2,7 +2,7 @@
 @section('title', 'Home')
 @section('content')
 <h1>Welcome, {{ $i->name }}</h1>
-<p class="muted">{{ $i->type === 'external' ? 'External instructor' : 'AeA instructor' }}@if ($i->licence_no) · licence {{ $i->licence_no }}@endif · your locations: {{ $locations->implode(', ') ?: 'none yet (Operations assigns them)' }}</p>
+<p class="muted">{{ $i->type === 'external' ? 'External instructor' : 'AeA instructor' }}@if ($i->licence_no) · PSB licence {{ $i->licence_no }}@endif @if ($i->ltc_licence_no) · LTC licence {{ $i->ltc_licence_no }}@endif · your locations: {{ $locations->implode(', ') ?: 'none yet (Operations assigns them)' }}</p>
 
 <h2>Classes offered to you ({{ $offers->count() }})</h2>
 @forelse ($offers as $o)

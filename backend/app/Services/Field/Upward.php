@@ -35,7 +35,7 @@ class Upward
             'lesson_id' => $r->lesson_id, 'version' => $r->version, 'attempt' => $r->attempt,
             'assessed_at' => $r->assessed_at?->toIso8601ZuluString(), 'values' => (object) ($r->values ?? []), 'grade' => $r->grade,
             'safety_dismissal' => $r->safety_dismissal, 'items_missing' => $r->items_missing ?? [], 'mismatches' => $r->mismatches ?? [],
-            'instructor' => ['name' => $r->instructor_name, 'licence' => $r->instructor_licence],
+            'instructor' => ['name' => $r->instructor_name, 'licence' => $r->instructor_licence] + ($r->instructor_ltc_licence !== null ? ['ltc_licence' => $r->instructor_ltc_licence] : []),
             'files' => $r->files->map(fn (FieldFile $f) => ['file_id' => $f->uid, 'file_ref' => $f->file_ref, 'document_type' => $f->document_type,
                 'filename' => $f->filename, 'content_type' => $f->content_type, 'size' => (int) $f->size, 'sha256' => $f->sha256])->values()->all(),
             'timeline' => self::timeline($r),

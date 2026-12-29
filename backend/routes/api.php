@@ -24,10 +24,12 @@ use App\Http\Controllers\Intake\InboxController;
 use App\Http\Controllers\Intake\PracticalController;
 use App\Http\Controllers\Intake\StudentController;
 use App\Http\Controllers\Intake\SunController;
+use App\Http\Controllers\Provision\InstructorController as ProvisionInstructorController;
 use App\Http\Middleware\VerifyConsoleSignature;
 use App\Http\Middleware\VerifyFieldClient;
 use App\Http\Middleware\VerifyFieldSession;
 use App\Http\Middleware\VerifyPlatformKey;
+use App\Http\Middleware\VerifyProvisioningKey;
 use App\Http\Middleware\VerifySchoolSignature;
 use App\Http\Middleware\VerifySunSignature;
 use Illuminate\Support\Facades\Route;
@@ -166,6 +168,7 @@ Route::prefix('sun')->middleware(VerifySunSignature::class)->group(function () {
  */
 Route::prefix('field')->middleware(['dmz.kind:instructor', VerifyFieldClient::class, 'throttle:field'])->group(function () {
     Route::post('/session', [SessionController::class, 'store'])->middleware('throttle:field-signin');
+    Route::post('/session/delegated', [SessionController::class, 'delegated'])->middleware('throttle:field-signin');
     Route::middleware(VerifyFieldSession::class)->group(function () {
         Route::delete('/session', [SessionController::class, 'destroy']);
         Route::get('/me', [SessionController::class, 'me']);
@@ -185,4 +188,14 @@ Route::prefix('field')->middleware(['dmz.kind:instructor', VerifyFieldClient::cl
         Route::get('/offers', [DeskController::class, 'offers']);
         Route::post('/offers/{offerId}/claim', [DeskController::class, 'claimOffer']);
     });
+});
+
+/*
+ * The provisioning API (docs/api/provisioning.md, user 2026-12-29): the
+ * governance suite's Kiosk dashboard creates and updates instructor
+ * accounts here, with its own key (dmz:provision:key).
+ */
+Route::prefix('provision')->middleware(['dmz.kind:instructor', VerifyProvisioningKey::class, 'throttle:provision'])->group(function () {
+    Route::get('/instructors', [ProvisionInstructorController::class, 'index']);
+    Route::put('/instructors/{ref}', [ProvisionInstructorController::class, 'upsert'])->where('ref', ProvisionInstructorController::refPattern());
 });

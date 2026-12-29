@@ -8,11 +8,12 @@
 <form method="get" class="row" style="margin-bottom:12px"><label>Search<input name="q" value="{{ $q }}" placeholder="Name, email or licence"></label><button class="ghost">Search</button></form>
 <div class="card">
   <table>
-    <tr><th>Instructor</th><th>Licence</th><th>Type</th><th>Locations</th><th>Status</th><th>Last sign-in</th><th></th></tr>
+    <tr><th>Instructor</th><th>PSB licence</th><th>LTC licence</th><th>Type</th><th>Locations</th><th>Status</th><th>Last sign-in</th><th></th></tr>
     @forelse ($instructors as $i)
       <tr>
-        <td>{{ $i->name }}<br><span class="muted">{{ $i->email }}</span></td>
+        <td>{{ $i->name }}<br><span class="muted">{{ $i->email }}</span>@if ($i->source === 'governance')<br><span class="pill">from the Kiosk dashboard</span>@endif</td>
         <td class="mono">{{ $i->licence_no ?: '—' }}</td>
+        <td class="mono">{{ $i->ltc_licence_no ?: '—' }}</td>
         <td>{{ $i->type }}</td>
         <td>
           @if ($canDispatch && $locations->isNotEmpty())
@@ -40,7 +41,7 @@
         </td>
       </tr>
     @empty
-      <tr><td colspan="7" class="muted">No instructors yet.</td></tr>
+      <tr><td colspan="8" class="muted">No instructors yet.</td></tr>
     @endforelse
   </table>
   {{ $instructors->links() }}
@@ -48,11 +49,12 @@
 @unless ($ro)
 <h2>Add an instructor</h2>
 <div class="card">
-  <p class="muted">Every instructor has their own account. They choose their password and set up an authenticator app from the link shown after you add them.</p>
+  <p class="muted">Every instructor has their own account. They choose their password and set up an authenticator app from the link shown after you add them. Normally accounts come from the Kiosk dashboard in the governance suite; add one here only when that isn’t available.</p>
   <form method="post" action="{{ route('admin.instructors') }}" class="row">@csrf
     <label>Name<input name="name" value="{{ old('name') }}" required></label>
     <label>Email<input type="email" name="email" value="{{ old('email') }}" required></label>
-    <label>TX DPS licence<input name="licence_no" value="{{ old('licence_no') }}"></label>
+    <label>PSB instructor licence<input name="licence_no" value="{{ old('licence_no') }}"></label>
+    <label>LTC instructor licence<input name="ltc_licence_no" value="{{ old('ltc_licence_no') }}"></label>
     <label>Type<select name="type"><option value="internal">AeA internal</option><option value="external" @selected(old('type') === 'external')>External (subcontractor)</option></select></label>
     <button>Add</button>
   </form>

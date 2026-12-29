@@ -37,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
         // Field apps (instructor DMZ): per client key; sign-in attempts are also limited per address.
         RateLimiter::for('field', fn (Request $request) => Limit::perMinute(300)->by('field:'.($request->attributes->get('field_client_key')?->id ?? $request->ip())));
         RateLimiter::for('field-signin', fn (Request $request) => Limit::perMinute(10)->by('field-signin:'.$request->ip()));
+        RateLimiter::for('provision', fn (Request $request) => Limit::perMinute(120)->by('provision:'.($request->attributes->get('provisioning_key')?->id ?? $request->ip())));
         RateLimiter::for('enroll', fn (Request $request) => Limit::perMinute(300)->by('enroll:'.($request->attributes->get('dmz_platform_key')?->id ?? $request->ip())));
     }
 }

@@ -11,7 +11,7 @@
 <p class="noprint"><button onclick="window.print()">Print</button></p>
 <h1>Practical class record</h1>
 <p>{{ $class->label }} · {{ $class->session_date->format('l j F Y') }}@if ($offer) · {{ $offer->location->name }}@endif<br>
-Instructor: {{ $i->name }}@if ($i->licence_no) (licence {{ $i->licence_no }})@endif · session {{ $class->uid }}<br>
+Instructor: {{ $i->name }}@if ($i->licence_no) (PSB licence {{ $i->licence_no }}@if ($i->ltc_licence_no), LTC licence {{ $i->ltc_licence_no }}@endif)@elseif ($i->ltc_licence_no) (LTC licence {{ $i->ltc_licence_no }})@endif · session {{ $class->uid }}<br>
 <span class="muted">Printed {{ now()->format('j M Y H:i T') }}. Holds no SSN, driver licence, date of birth, contact details or accommodation information.</span></p>
 
 @foreach ($roster as $row)
