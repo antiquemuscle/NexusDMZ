@@ -33,6 +33,23 @@ class PracticalEnrollment extends Model
         ];
     }
 
+    /**
+     * What the kiosk needs before and at the class (user 2026-12-29): when
+     * the student is free, who brings each piece of gear, their notes, and
+     * their answer to the class email.
+     */
+    public function readiness(): array
+    {
+        $pr = (array) ($this->preferences ?? []);
+
+        return [
+            'availability' => $pr['availability'] ?? null,
+            'gear' => (object) ($pr['gear'] ?? []),
+            'notes' => $pr['notes'] ?? null,
+            'rsvp' => isset($pr['rsvp']) ? (object) $pr['rsvp'] : null,
+        ];
+    }
+
     /** The student's name for lists: first name and last name. */
     public function studentName(): string
     {

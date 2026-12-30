@@ -99,6 +99,35 @@ class InstructorDmzDispatchTest extends TestCase
         $this->assertSame(0, FieldClaim::where('status', 'active')->count());
     }
 
+    public function test_readiness_reaches_the_kiosk_with_gear_counts_and_notes_only_after_a_claim(): void
+    {
+        $clean = PracticalRules::cleanPreferences(['preferred_date' => $this->date, 'locations' => ['DFW Local'], 'entered_by' => 'student',
+            'availability' => 'Weekends Only (Sat-Sun)', 'notes' => '  Left-handed  ', 'gear' => ['firearm_provider' => 'SCHOOL_LOANER', 'firearm_caliber' => '9mm', 'ammo_provider' => 'SCHOOL_PROVIDED', 'eye_provider' => 'STUDENT', 'ear_provider' => 'SCHOOL', 'junk' => 'x'],
+            'rsvp' => ['status' => 'confirmed', 'class_date' => $this->date, 'answered_at' => now()->toIso8601String()]]);
+        $this->assertSame('Left-handed', $clean['notes']);
+        $this->assertArrayNotHasKey('junk', $clean['gear']);
+        PracticalEnrollment::where('lms_enrollment_id', 1)->update(['preferences' => json_encode($clean)]);
+        PracticalEnrollment::where('lms_enrollment_id', 3)->update(['preferences' => json_encode(PracticalRules::cleanPreferences(['preferred_date' => $this->date, 'locations' => ['DFW Local'], 'entered_by' => 'student', 'gear' => ['firearm_provider' => 'SCHOOL_LOANER']]))]);
+        // A choice from before readiness keeps its old shape (no new keys).
+        $this->assertSame(['preferred_date', 'alternate_date', 'locations', 'hubs', 'entered_by', 'updated_at'], array_keys(PracticalRules::cleanPreferences(['entered_by' => 'student'])));
+
+        $this->artisan('dmz:dispatch:group');
+        $dfw = FieldOffer::whereHas('location', fn ($q) => $q->where('name', 'DFW Local'))->sole();
+        $sam = $this->as('sam@example.com', ['DFW Local']);
+        $offer = $this->withHeaders($sam)->getJson('/v1/field/offers')->assertOk()
+            ->assertJsonPath('offers.0.school_supplies', ['loaner_firearms' => 2, 'ammo' => 1, 'eye_protection' => 0, 'ear_protection' => 1]);
+        $able = collect($offer->json('offers.0.students'))->firstWhere('name', 'Jo A.');
+        $this->assertSame(['Weekends Only (Sat-Sun)', 'SCHOOL_LOANER'], [$able['availability'], $able['gear']['firearm_provider']]);
+        $this->assertArrayNotHasKey('notes', $able);
+
+        $res = $this->withHeaders($sam)->postJson("/v1/field/offers/{$dfw->uid}/claim")->assertCreated();
+        $pkg = collect($res->json('students'))->firstWhere('package.student.last_name', 'Able')['package'];
+        $this->assertSame(['Left-handed', 'confirmed', '9mm'], [$pkg['readiness']['notes'], $pkg['readiness']['rsvp']['status'], $pkg['readiness']['gear']['firearm_caliber']]);
+        $claims = $this->withHeaders($sam)->getJson('/v1/field/claims')->assertOk()->json('claims');
+        $this->assertSame('confirmed', collect($claims)->firstWhere('code', 'AAAA-AAAA-AAA1')['readiness']['rsvp']['status']);
+        $this->withHeaders($sam)->postJson('/v1/field/enrollments/lookup', ['code' => 'AAAA-AAAA-AAA1', 'last_name' => 'Able'])->assertOk()->assertJsonPath('readiness.availability', 'Weekends Only (Sat-Sun)');
+    }
+
     public function test_today_is_the_local_day_not_utcs(): void
     {
         // 7 PM Central on 12 Dec is already 13 Dec in UTC: a class dated 12 Dec is still today's.

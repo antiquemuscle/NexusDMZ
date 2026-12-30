@@ -96,6 +96,7 @@ class Claims
             'school' => ['id' => $p->school_uid, 'name' => $p->school_name],
             'customer_id' => $p->customer_id,
             'course' => $p->course,
+            'readiness' => $p->readiness(),
             'claims' => array_map(function (FieldClaim $c) use ($lessons) {
                 $l = $lessons->get($c->lesson_id) ?? [];
 

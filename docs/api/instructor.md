@@ -299,6 +299,25 @@ The record is sent when it's first filled in and again on every change:
   directly; a whole-session claim (4.3a) by codes is then only for classes
   set up by hand.
 
+**Readiness (2026-12-29).** The lookup (4.2), each claimed student (4.3,
+4.3a) and the desk's claims list carry `readiness`:
+
+```json
+"readiness": {
+  "availability": "Weekends Only (Sat-Sun)",
+  "gear": { "firearm_provider": "SCHOOL_LOANER", "ammo_provider": "SCHOOL_PROVIDED", "eye_provider": "STUDENT", "ear_provider": "SCHOOL" },
+  "notes": "First time on a range.",
+  "rsvp": { "status": "confirmed", "class_date": "2026-12-19", "answered_at": "…", "reminder_confirmed_at": "…" }
+}
+```
+
+- The values are Hal's `/live-ready` values (intake.md has the lists).
+  `gear` is `{}` and the others `null` when the student hasn't said.
+- `rsvp` is the student's answer to the class email, for `class_date`
+  only. "I can't attend" doesn't release the class; that stays the
+  instructor's or the school's decision.
+- The notes reach you only once you've claimed the student.
+
 ### 4.4 The package (course bundle)
 
 The package is the course bundle of intent/32 decision 125, the one thing
@@ -561,8 +580,14 @@ and last initial:
   "offer_id": "off_01…", "session_date": "2026-12-19", "location": "DFW Local",
   "school": { "id": "01m9…", "name": "HarkinsSecurity.com (DT/Range)" },
   "course": { "id": 41, "title": "Live Practicals: Level III" },
-  "students": [ { "name": "Jordan E.", "fit": "EXACT_DATE_LOC1", "lessons": 4 } ] } ] }
+  "students": [ { "name": "Jordan E.", "fit": "EXACT_DATE_LOC1", "lessons": 4,
+    "availability": "Any Day / Flexible", "gear": { "firearm_provider": "SCHOOL_LOANER" } } ],
+  "school_supplies": { "loaner_firearms": 1, "ammo": 0, "eye_protection": 0, "ear_protection": 0 } } ] }
 ```
+
+Each student shows when they're free and who brings their gear (no notes
+before a claim). `school_supplies` counts what the school has to bring for
+the class: students who chose `SCHOOL_LOANER`, `SCHOOL_PROVIDED` or `SCHOOL`.
 
 `POST /offers/{offer_id}/claim`: **the first to claim gets the class.** It
 opens a session (4.3a) for the date with every free lesson of every student

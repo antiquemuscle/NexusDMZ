@@ -97,6 +97,7 @@ class DeskController
             'course' => $c->enrollment->course['title'] ?? '', 'lesson_id' => $c->lesson_id, 'title' => $c->lesson()['title'] ?? '',
             'attempt' => $c->attempt, 'status' => $c->status === 'completed' ? 'results_sent' : 'active',
             'expires_at' => $c->expires_at->toIso8601ZuluString(), 'session_id' => $c->fieldClass?->uid,
+            'readiness' => $c->enrollment->readiness(),
         ])->all()]);
     }
 

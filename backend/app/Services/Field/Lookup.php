@@ -71,6 +71,7 @@ class Lookup
             'school' => ['id' => $p->school_uid, 'name' => $p->school_name],
             'customer_id' => $p->customer_id,
             'course' => $p->course,
+            'readiness' => $p->readiness(),
             'lessons' => array_map(fn ($l) => ['lesson_id' => $l['lesson_id'], 'version' => $l['version'], 'title' => $l['title']] + $this->lessonState($p, $l['lesson_id'], $i), $p->lessons),
         ];
     }

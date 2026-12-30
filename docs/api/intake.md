@@ -263,6 +263,34 @@ The student's (or staff's) "When and where" choice, sent on every change.
 Answer, per record: `stored`, `unchanged`, or `unknown_enrollment` (send the
 enrollment first).
 
+**Readiness and the answer to the class (2026-12-29).** Each record may
+also carry the following. Each one is left out when empty, and the values
+are Hal's `/live-ready` values, kept exactly:
+
+| Field | Values |
+|---|---|
+| `availability` | `Any Day / Flexible`, `Weekdays Only (Mon-Fri)`, `Weekends Only (Sat-Sun)`, `Morning Preferred (08:00-12:00)`, `Afternoon Preferred (13:00-17:00)` |
+| `gear.firearm_provider` | `STUDENT`, `SCHOOL_LOANER`, `RANGE_RENTAL`, `N/A` |
+| `gear.firearm_caliber` | free text, up to 40 characters (only when `STUDENT`) |
+| `gear.ammo_provider` | `STUDENT`, `SCHOOL_PROVIDED`, `RANGE_PURCHASE`, `N/A` |
+| `gear.eye_provider`, `gear.ear_provider` | `STUDENT`, `SCHOOL`, `RANGE`, `N/A` |
+| `notes` | the student's notes for the instructor, up to 500 characters. The form asks for no medical or disability details; accommodations never come this way. |
+| `rsvp` | `{ "status": "confirmed" \| "cannot_attend", "class_date": "2026-12-19", "answered_at": "…", "reminder_confirmed_at": "…" \| null }`: the student's answer for the class now set. `reminder_confirmed_at` is set when they confirmed after the day-before reminder. |
+
+Gear is asked only on a course with a live-fire lesson. An `rsvp` is only
+for the class on `class_date`. When the class moves, is cancelled or ends,
+NexusLMS sends the record again without it. "I can't attend" doesn't
+release the class: the instructor or the school does.
+
+```json
+{ "lms_enrollment_id": 501, "preferred_date": "2026-12-19", "alternate_date": null,
+  "locations": ["DFW Local"], "hubs": ["hub_dfw"], "entered_by": "student", "updated_at": "…",
+  "availability": "Weekends Only (Sat-Sun)",
+  "gear": { "firearm_provider": "STUDENT", "firearm_caliber": "9mm", "ammo_provider": "RANGE_PURCHASE", "eye_provider": "STUDENT", "ear_provider": "SCHOOL" },
+  "notes": "Left-handed shooter.",
+  "rsvp": { "status": "confirmed", "class_date": "2026-12-19", "answered_at": "2026-12-17T15:02:00Z", "reminder_confirmed_at": null } }
+```
+
 ### Results and class notices back to NexusLMS (stage 6, 2026-12-12)
 
 The instructor DMZ never calls the Sun, and the Sun never calls NexusLMS

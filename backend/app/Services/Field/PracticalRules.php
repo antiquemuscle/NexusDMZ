@@ -55,6 +55,22 @@ final class PracticalRules
         ];
     }
 
+    /**
+     * Readiness on "When and where" (user 2026-12-29, Hal's /live-ready values
+     * kept as they are): when the student is free, who brings each piece of
+     * gear, notes, and the student's answer to the class email (RSVP).
+     */
+    public const AVAILABILITY = ['Any Day / Flexible', 'Weekdays Only (Mon-Fri)', 'Weekends Only (Sat-Sun)', 'Morning Preferred (08:00-12:00)', 'Afternoon Preferred (13:00-17:00)'];
+
+    public const GEAR = [
+        'firearm_provider' => ['STUDENT', 'SCHOOL_LOANER', 'RANGE_RENTAL', 'N/A'],
+        'ammo_provider' => ['STUDENT', 'SCHOOL_PROVIDED', 'RANGE_PURCHASE', 'N/A'],
+        'eye_provider' => ['STUDENT', 'SCHOOL', 'RANGE', 'N/A'],
+        'ear_provider' => ['STUDENT', 'SCHOOL', 'RANGE', 'N/A'],
+    ];
+
+    public const RSVP = ['confirmed', 'cannot_attend'];
+
     /** @return array<string, mixed> */
     public static function preferences(string $p = ''): array
     {
@@ -69,6 +85,19 @@ final class PracticalRules
             "{$p}hubs.*" => ['string', 'max:40'],
             "{$p}entered_by" => ['required', 'in:student,staff'],
             "{$p}updated_at" => ['nullable', 'date'],
+            "{$p}availability" => ['nullable', 'in:'.implode(',', self::AVAILABILITY)],
+            "{$p}gear" => ['nullable', 'array'],
+            "{$p}gear.firearm_provider" => ['nullable', 'in:'.implode(',', self::GEAR['firearm_provider'])],
+            "{$p}gear.firearm_caliber" => ['nullable', 'string', 'max:40'],
+            "{$p}gear.ammo_provider" => ['nullable', 'in:'.implode(',', self::GEAR['ammo_provider'])],
+            "{$p}gear.eye_provider" => ['nullable', 'in:'.implode(',', self::GEAR['eye_provider'])],
+            "{$p}gear.ear_provider" => ['nullable', 'in:'.implode(',', self::GEAR['ear_provider'])],
+            "{$p}notes" => ['nullable', 'string', 'max:500'],
+            "{$p}rsvp" => ['nullable', 'array'],
+            "{$p}rsvp.status" => ['nullable', 'in:'.implode(',', self::RSVP)],
+            "{$p}rsvp.class_date" => ['nullable', 'date_format:Y-m-d'],
+            "{$p}rsvp.answered_at" => ['nullable', 'date'],
+            "{$p}rsvp.reminder_confirmed_at" => ['nullable', 'date'],
         ];
     }
 
@@ -97,9 +126,21 @@ final class PracticalRules
 
     public static function cleanPreferences(array $p): array
     {
+        $gear = array_filter([
+            'firearm_provider' => $p['gear']['firearm_provider'] ?? null, 'firearm_caliber' => $p['gear']['firearm_caliber'] ?? null,
+            'ammo_provider' => $p['gear']['ammo_provider'] ?? null, 'eye_provider' => $p['gear']['eye_provider'] ?? null, 'ear_provider' => $p['gear']['ear_provider'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+        $rsvp = array_filter([
+            'status' => $p['rsvp']['status'] ?? null, 'class_date' => $p['rsvp']['class_date'] ?? null,
+            'answered_at' => $p['rsvp']['answered_at'] ?? null, 'reminder_confirmed_at' => $p['rsvp']['reminder_confirmed_at'] ?? null,
+        ], fn ($v) => $v !== null);
+
         return [
             'preferred_date' => $p['preferred_date'] ?? null, 'alternate_date' => $p['alternate_date'] ?? null,
             'locations' => array_values($p['locations'] ?? []), 'hubs' => array_values($p['hubs'] ?? []), 'entered_by' => $p['entered_by'], 'updated_at' => $p['updated_at'] ?? null,
-        ];
+        ] + array_filter([
+            'availability' => $p['availability'] ?? null, 'gear' => $gear ?: null,
+            'notes' => isset($p['notes']) && trim((string) $p['notes']) !== '' ? trim((string) $p['notes']) : null, 'rsvp' => $rsvp ?: null,
+        ], fn ($v) => $v !== null);
     }
 }

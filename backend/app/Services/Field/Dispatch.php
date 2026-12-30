@@ -231,8 +231,29 @@ class Dispatch
             'students' => $o->students->map(fn (FieldOfferStudent $s) => [
                 'name' => trim(($s->enrollment->student['first_name'] ?? '').' '.mb_substr($s->enrollment->student['last_name'] ?? '', 0, 1).'.'),
                 'fit' => $s->fit, 'lessons' => count($s->enrollment->lessons),
+                // Before a claim: when they're free and their gear, not their notes (user 2026-12-29).
+                'availability' => $s->enrollment->preferences['availability'] ?? null,
+                'gear' => (object) ($s->enrollment->preferences['gear'] ?? []),
             ])->values()->all(),
+            'school_supplies' => self::supplies($o),
         ];
+    }
+
+    /** How many of the offer's students need gear from the school, to pack before the class. */
+    public static function supplies(FieldOffer $o): array
+    {
+        $want = ['firearm_provider' => 'SCHOOL_LOANER', 'ammo_provider' => 'SCHOOL_PROVIDED', 'eye_provider' => 'SCHOOL', 'ear_provider' => 'SCHOOL'];
+        $out = ['loaner_firearms' => 0, 'ammo' => 0, 'eye_protection' => 0, 'ear_protection' => 0];
+        $names = array_combine(array_keys($want), array_keys($out));
+        foreach ($o->students as $s) {
+            foreach ($want as $k => $v) {
+                if (($s->enrollment->preferences['gear'][$k] ?? null) === $v) {
+                    $out[$names[$k]]++;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
